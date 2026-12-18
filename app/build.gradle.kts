@@ -31,6 +31,21 @@ android {
     }
 }
 
+// Paksa versi dependency agar tidak naik ke versi yang membutuhkan SDK 36/37
+configurations.configureEach {
+    resolutionStrategy {
+        force(
+            "androidx.browser:browser:1.8.0",
+            "androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7",
+            "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.8.7",
+            "androidx.lifecycle:lifecycle-runtime-compose:2.8.7",
+            "androidx.lifecycle:lifecycle-runtime-compose-android:2.8.7",
+            "co.touchlab:kermit-android:2.0.5",
+            "co.touchlab:kermit-core-android:2.0.5"
+        )
+    }
+}
+
 dependencies {
     // Jetpack Compose
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
@@ -50,12 +65,6 @@ dependencies {
 
     // Ktor
     implementation("io.ktor:ktor-client-android:3.0.3")
-
-    // Batasi versi dependency Android agar cocok dengan compileSdk 35
-    implementation("androidx.browser:browser:1.8.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("co.touchlab:kermit:2.0.5")
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
