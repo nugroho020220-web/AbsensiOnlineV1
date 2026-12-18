@@ -51,6 +51,12 @@ dependencies {
     // Ktor
     implementation("io.ktor:ktor-client-android:3.0.3")
 
+    // Batasi versi dependency Android agar cocok dengan compileSdk 35
+    implementation("androidx.browser:browser:1.8.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("co.touchlab:kermit:2.0.5")
+
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
