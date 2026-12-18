@@ -1,3 +1,4 @@
+
 package com.absensionline.app
 
 import android.os.Bundle
@@ -20,11 +21,14 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.from
-import io.github.jan.supabase.postgrest.query.Order
-import io.github.jan.supabase.postgrest.result.decodeList
-import io.github.jan.supabase.functions.Functions
-import io.github.jan.supabase.functions.functions
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.android.Android
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -36,13 +40,14 @@ private const val SUPABASE_URL =
 private const val SUPABASE_KEY =
     "sb_publishable_1wprR3MoLQdKjYm0fE4U0Q_QC8z08gZ"
 
+private val httpClient = HttpClient(Android)
+
 private val supabase = createSupabaseClient(
     supabaseUrl = SUPABASE_URL,
     supabaseKey = SUPABASE_KEY
 ) {
     install(Auth)
     install(Postgrest)
-    install(Functions)
 }
 
 @Serializable
@@ -63,7 +68,6 @@ data class OfficeData(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
             MaterialTheme {
                 AbsensiApp()
@@ -75,11 +79,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AbsensiApp() {
     val scope = rememberCoroutineScope()
-
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var profile by remember { mutableStateOf<ProfileData?>(null) }
-
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
@@ -99,17 +101,18 @@ fun AbsensiApp() {
                     scope.launch {
                         loading = true
                         message = ""
-
                         try {
                             supabase.auth.signInWith(Email) {
                                 this.email = email.trim()
                                 this.password = password
                             }
 
-                            val userId = supabase.auth.currentUserOrNull()?.id
+                            val userId =
+                                supabase.auth.currentUserOrNull()?.id
 
                             if (userId == null) {
-                                message = "Login berhasil, tetapi data pengguna tidak ditemukan."
+                                message =
+                                    "Login berhasil, tetapi data pengguna tidak ditemukan."
                             } else {
                                 val result = supabase
                                     .from("profiles")
@@ -123,13 +126,13 @@ fun AbsensiApp() {
                                 profile = result.firstOrNull()
 
                                 if (profile == null) {
-                                    message = "Profil pengguna tidak ditemukan."
+                                    message =
+                                        "Profil pengguna tidak ditemukan."
                                 }
                             }
                         } catch (e: Exception) {
                             message = "Login gagal: ${e.message}"
                         }
-
                         loading = false
                     }
                 }
@@ -182,7 +185,6 @@ fun LoginScreen(
             "ABSENSI ONLINE",
             style = MaterialTheme.typography.headlineMedium
         )
-
         Text("Silakan masuk ke akun Anda")
 
         Spacer(modifier = Modifier.height(30.dp))
@@ -216,7 +218,9 @@ fun LoginScreen(
 
         Button(
             onClick = onLogin,
-            enabled = !loading && email.isNotBlank() && password.isNotBlank(),
+            enabled = !loading &&
+                email.isNotBlank() &&
+                password.isNotBlank(),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
@@ -233,10 +237,7 @@ fun LoginScreen(
 
         if (message.isNotBlank()) {
             Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                message,
-                color = MaterialTheme.colorScheme.error
-            )
+            Text(message, color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -265,8 +266,10 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.headlineSmall
                 )
                 Text(
-                    if (profile.role == "admin") "Dashboard Admin"
-                    else "Dashboard Karyawan"
+                    if (profile.role == "admin")
+                        "Dashboard Admin"
+                    else
+                        "Dashboard Karyawan"
                 )
             }
 
@@ -280,7 +283,8 @@ fun DashboardScreen(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer
+                containerColor =
+                    MaterialTheme.colorScheme.primaryContainer
             )
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
@@ -305,23 +309,18 @@ fun DashboardScreen(
                 DashboardMenu("Data Karyawan", Icons.Default.People) {
                     selectedMenu = "Data Karyawan"
                 }
-
                 DashboardMenu("Tambah Karyawan", Icons.Default.PersonAdd) {
                     selectedMenu = "Tambah Karyawan"
                 }
-
                 DashboardMenu("Lokasi Kantor", Icons.Default.LocationOn) {
                     selectedMenu = "Lokasi Kantor"
                 }
-
                 DashboardMenu("Absensi Hari Ini", Icons.Default.Today) {
                     selectedMenu = "Absensi Hari Ini"
                 }
-
                 DashboardMenu("Riwayat Absensi", Icons.Default.History) {
                     selectedMenu = "Riwayat Absensi"
                 }
-
                 DashboardMenu("Pengaturan", Icons.Default.Settings) {
                     selectedMenu = "Pengaturan"
                 }
@@ -334,27 +333,21 @@ fun DashboardScreen(
                 DashboardMenu("Absen Masuk", Icons.Default.Login) {
                     selectedMenu = "Absen Masuk"
                 }
-
                 DashboardMenu("Absen Pulang", Icons.Default.Logout) {
                     selectedMenu = "Absen Pulang"
                 }
-
                 DashboardMenu("Riwayat Absensi Saya", Icons.Default.History) {
                     selectedMenu = "Riwayat Absensi Saya"
                 }
-
                 DashboardMenu("Profil Saya", Icons.Default.Person) {
                     selectedMenu = "Profil Saya"
                 }
             }
         } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { selectedMenu = "" }) {
                     Icon(Icons.Default.ArrowBack, contentDescription = "Kembali")
                 }
-
                 Text(
                     selectedMenu,
                     style = MaterialTheme.typography.titleLarge
@@ -364,11 +357,9 @@ fun DashboardScreen(
             when (selectedMenu) {
                 "Tambah Karyawan" -> AddEmployeeScreen()
                 "Data Karyawan" -> EmployeeListScreen()
-                else -> {
-                    Text(
-                        "Menu $selectedMenu sudah tersedia di dashboard. Fitur ini akan kita lanjutkan pada tahap berikutnya."
-                    )
-                }
+                else -> Text(
+                    "Menu $selectedMenu akan dilanjutkan pada tahap berikutnya."
+                )
             }
         }
     }
@@ -395,24 +386,15 @@ fun DashboardMenu(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary
             )
-
             Spacer(modifier = Modifier.width(16.dp))
-
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium
-            )
-
+            Text(title, style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.weight(1f))
-
-            Icon(
-                Icons.Default.ChevronRight,
-                contentDescription = null
-            )
+            Icon(Icons.Default.ChevronRight, contentDescription = null)
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEmployeeScreen() {
     val scope = rememberCoroutineScope()
@@ -422,10 +404,14 @@ fun AddEmployeeScreen() {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
-    var offices by remember { mutableStateOf<List<OfficeData>>(emptyList()) }
-    var selectedOffice by remember { mutableStateOf<OfficeData?>(null) }
-    var expanded by remember { mutableStateOf(false) }
+    var offices by remember {
+        mutableStateOf<List<OfficeData>>(emptyList())
+    }
+    var selectedOffice by remember {
+        mutableStateOf<OfficeData?>(null)
+    }
 
+    var expanded by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
@@ -525,23 +511,35 @@ fun AddEmployeeScreen() {
                     message = ""
 
                     try {
-                        val response = supabase.functions.invoke(
-                            function = "smart-responder",
-                            body = buildJsonObject {
-                                put("full_name", fullName.trim())
-                                put("employee_code", employeeCode.trim())
-                                put("email", email.trim())
-                                put("password", password)
-                                put(
-                                    "office_id",
-                                    selectedOffice?.id ?: ""
+                        val accessToken =
+                            supabase.auth.currentSessionOrNull()?.accessToken
+                                ?: throw Exception(
+                                    "Sesi login tidak ditemukan. Silakan login ulang."
                                 )
-                            }
-                        )
+
+                        val requestBody = buildJsonObject {
+                            put("full_name", fullName.trim())
+                            put("employee_code", employeeCode.trim())
+                            put("email", email.trim())
+                            put("password", password)
+                            put("office_id", selectedOffice?.id ?: "")
+                        }
+
+                        val response = httpClient.post(
+                            "$SUPABASE_URL/functions/v1/smart-responder"
+                        ) {
+                            header("Authorization", "Bearer $accessToken")
+                            header("apikey", SUPABASE_KEY)
+                            contentType(ContentType.Application.Json)
+                            setBody(requestBody.toString())
+                        }
 
                         val result = response.bodyAsText()
 
-                        if (result.contains("\"success\":true")) {
+                        if (
+                            response.status.value in 200..299 &&
+                            result.contains("\"success\":true")
+                        ) {
                             message = "Karyawan berhasil ditambahkan."
                             fullName = ""
                             employeeCode = ""
@@ -559,10 +557,10 @@ fun AddEmployeeScreen() {
                 }
             },
             enabled = !loading &&
-                    fullName.isNotBlank() &&
-                    employeeCode.isNotBlank() &&
-                    email.isNotBlank() &&
-                    password.length >= 8,
+                fullName.isNotBlank() &&
+                employeeCode.isNotBlank() &&
+                email.isNotBlank() &&
+                password.length >= 8,
             modifier = Modifier.fillMaxWidth()
         ) {
             if (loading) {
@@ -627,18 +625,14 @@ fun EmployeeListScreen() {
                         .fillMaxWidth()
                         .padding(vertical = 5.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp)
-                    ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             employee.full_name,
                             style = MaterialTheme.typography.titleMedium
                         )
-
                         Text(
                             "Kode: ${employee.employee_code ?: "-"}"
                         )
-
                         Text("Role: ${employee.role}")
                     }
                 }
@@ -646,10 +640,7 @@ fun EmployeeListScreen() {
         }
 
         if (message.isNotBlank()) {
-            Text(
-                message,
-                color = MaterialTheme.colorScheme.error
-            )
+            Text(message, color = MaterialTheme.colorScheme.error)
         }
     }
 }
