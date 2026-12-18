@@ -1,4 +1,3 @@
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -31,21 +30,6 @@ android {
     }
 }
 
-// Paksa versi dependency agar tidak naik ke versi yang membutuhkan SDK 36/37
-configurations.configureEach {
-    resolutionStrategy {
-        force(
-            "androidx.browser:browser:1.8.0",
-            "androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7",
-            "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.8.7",
-            "androidx.lifecycle:lifecycle-runtime-compose:2.8.7",
-            "androidx.lifecycle:lifecycle-runtime-compose-android:2.8.7",
-            "co.touchlab:kermit-android:2.0.5",
-            "co.touchlab:kermit-core-android:2.0.5"
-        )
-    }
-}
-
 dependencies {
     // Jetpack Compose
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
@@ -57,8 +41,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.8.5")
 
-    // Supabase
-    implementation(platform("io.github.jan-tennert.supabase:bom:3.9.0"))
+    // Supabase - compatible with Kotlin 2.0.21
+    implementation(platform("io.github.jan-tennert.supabase:bom:3.0.1"))
     implementation("io.github.jan-tennert.supabase:auth-kt")
     implementation("io.github.jan-tennert.supabase:postgrest-kt")
     implementation("io.github.jan-tennert.supabase:storage-kt")
