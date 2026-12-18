@@ -32,6 +32,7 @@ android {
 }
 
 dependencies {
+    // Jetpack Compose
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")
@@ -47,8 +48,9 @@ dependencies {
     implementation("io.github.jan-tennert.supabase:postgrest-kt")
     implementation("io.github.jan-tennert.supabase:storage-kt")
 
-    // Ktor Android
+    // Ktor
     implementation("io.ktor:ktor-client-android:3.0.3")
 
+    // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
