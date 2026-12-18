@@ -2,7 +2,6 @@
 package com.absensionline.app
 
 import android.os.Bundle
-import org.json.JSONArray
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -25,9 +24,12 @@ import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email as EmailProvider
 import io.github.jan.supabase.postgrest.Postgrest
-import io.github.jan.supabase.postgrest.query.Columns
+import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.storage.Storage
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 private const val SUPABASE_URL =
     "https://wgnseadxgtbctfmytypb.supabase.co"
@@ -84,50 +86,47 @@ fun AbsensiOnlineApp() {
                     errorMessage = ""
 
                     try {
-                        SupabaseConnection.client.auth.signInWith(
-                            EmailProvider
-                        ) {
+                        val client = SupabaseConnection.client
+
+                        client.auth.signInWith(EmailProvider) {
                             this.email = email.trim()
                             this.password = password
                         }
 
-                        val userId = SupabaseConnection.client.auth
-                            .currentUserOrNull()?.id
+                        val userId = client.auth.currentUserOrNull()?.id
                             ?: throw Exception("ID akun tidak ditemukan.")
 
-                        val result = SupabaseConnection.client
+                        val result = client
                             .from("profiles")
-                            .select(
-                                columns = Columns.list("full_name", "role")
-                            ) {
+                            .select {
                                 filter {
                                     eq("id", userId)
                                 }
                             }
 
-                        val rows = JSONArray(result.data)
-
-                        if (rows.length() == 0) {
-                            throw Exception(
-                                "Profil akun tidak ditemukan. Periksa tabel profiles."
+                        val profile = result.decodeList<ProfileData>()
+                            .firstOrNull()
+                            ?: throw Exception(
+                                "Profil tidak ditemukan di tabel profiles."
                             )
-                        }
 
-                        val profile = rows.getJSONObject(0)
-
-                        userName = profile.optString("full_name", "Pengguna")
-                        userRole = profile.optString("role", "")
-                        userEmail = email.trim()
-
-                        if (userRole.isBlank()) {
+                        if (profile.role.isBlank()) {
                             throw Exception("Role akun belum diatur.")
                         }
 
+                        userName = profile.full_name
+                        userRole = profile.role.lowercase()
+                        userEmail = email.trim()
                         loggedIn = true
 
                     } catch (e: Exception) {
                         errorMessage = e.message
                             ?: "Login gagal. Periksa akun dan koneksi."
+
+                        try {
+                            SupabaseConnection.client.auth.signOut()
+                        } catch (_: Exception) {
+                        }
                     } finally {
                         isLoading = false
                     }
@@ -135,15 +134,13 @@ fun AbsensiOnlineApp() {
             }
         )
     } else {
-        if (userRole == "admin") {
-            AdminDashboard(
+        when (userRole) {
+            "admin" -> AdminDashboard(
                 name = userName,
                 email = userEmail,
                 onLogout = {
                     scope.launch {
-                        try {
-                            SupabaseConnection.client.auth.signOut()
-                        } finally {
+                        logoutUser {
                             loggedIn = false
                             userName = ""
                             userEmail = ""
@@ -152,15 +149,27 @@ fun AbsensiOnlineApp() {
                     }
                 }
             )
-        } else {
-            EmployeeDashboard(
+
+            "employee" -> EmployeeDashboard(
                 name = userName,
                 email = userEmail,
                 onLogout = {
                     scope.launch {
-                        try {
-                            SupabaseConnection.client.auth.signOut()
-                        } finally {
+                        logoutUser {
+                            loggedIn = false
+                            userName = ""
+                            userEmail = ""
+                            userRole = ""
+                        }
+                    }
+                }
+            )
+
+            else -> UnknownRoleScreen(
+                role = userRole,
+                onLogout = {
+                    scope.launch {
+                        logoutUser {
                             loggedIn = false
                             userName = ""
                             userEmail = ""
@@ -173,6 +182,20 @@ fun AbsensiOnlineApp() {
     }
 }
 
+suspend fun logoutUser(onComplete: () -> Unit) {
+    try {
+        SupabaseConnection.client.auth.signOut()
+    } finally {
+        onComplete()
+    }
+}
+
+@kotlinx.serialization.Serializable
+data class ProfileData(
+    val full_name: String = "",
+    val role: String = ""
+)
+
 @Composable
 fun LoginScreen(
     isLoading: Boolean,
@@ -182,9 +205,7 @@ fun LoginScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
-    Surface(
-        modifier = Modifier.fillMaxSize()
-    ) {
+    Surface(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -250,10 +271,9 @@ fun LoginScreen(
 
             Button(
                 onClick = {
-                    if (email.isBlank() || password.isBlank()) {
-                        return@Button
+                    if (email.isNotBlank() && password.isNotBlank()) {
+                        onLogin(email, password)
                     }
-                    onLogin(email, password)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -318,6 +338,27 @@ fun EmployeeDashboard(
         DashboardMenu("Absen Pulang")
         DashboardMenu("Riwayat Absensi Saya")
         DashboardMenu("Profil Saya")
+    }
+}
+
+@Composable
+fun UnknownRoleScreen(
+    role: String,
+    onLogout: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("Role akun belum dikenali.")
+        Text("Role saat ini: $role")
+        Spacer(modifier = Modifier.height(20.dp))
+        Button(onClick = onLogout) {
+            Text("Keluar")
+        }
     }
 }
 
