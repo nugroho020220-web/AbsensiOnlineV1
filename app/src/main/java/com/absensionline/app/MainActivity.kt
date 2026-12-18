@@ -1,3 +1,4 @@
+
 package com.absensionline.app
 
 import android.os.Bundle
@@ -14,18 +15,40 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.storage.Storage
+
+// GANTI kedua nilai ini dengan data dari project Supabase kamu.
+private const val SUPABASE_URL = "MASUKKAN_PROJECT_URL"
+private const val SUPABASE_KEY = "MASUKKAN_PUBLISHABLE_KEY"
+
+// Koneksi Supabase
+object SupabaseConnection {
+    val client = createSupabaseClient(
+        supabaseUrl = SUPABASE_URL,
+        supabaseKey = SUPABASE_KEY
+    ) {
+        install(Auth)
+        install(Postgrest)
+        install(Storage)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { AbsensiOnlineApp() }
+        setContent {
+            AbsensiOnlineApp()
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AbsensiOnlineApp() {
-    var selectedTab by remember { mutableStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
 
     MaterialTheme(
@@ -39,13 +62,23 @@ fun AbsensiOnlineApp() {
                 TopAppBar(
                     title = {
                         Column {
-                            Text("ABSENSI ONLINE", fontWeight = FontWeight.Bold)
+                            Text(
+                                "AbsensiOnlineZjero",
+                                fontWeight = FontWeight.Bold
+                            )
                             Text("Versi 1.0", fontSize = 11.sp)
                         }
                     },
                     actions = {
-                        IconButton(onClick = { message = "Notifikasi belum tersedia pada tahap 1." }) {
-                            Icon(Icons.Default.Notifications, contentDescription = "Notifikasi")
+                        IconButton(
+                            onClick = {
+                                message = "Koneksi Supabase sudah dikonfigurasi. Login dan pengujian server akan dibuat pada tahap berikutnya."
+                            }
+                        ) {
+                            Icon(
+                                Icons.Default.CloudDone,
+                                contentDescription = "Koneksi"
+                            )
                         }
                     }
                 )
@@ -55,19 +88,19 @@ fun AbsensiOnlineApp() {
                     NavigationBarItem(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                        icon = { Icon(Icons.Default.Home, null) },
                         label = { Text("Beranda") }
                     )
                     NavigationBarItem(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        icon = { Icon(Icons.Default.History, contentDescription = null) },
+                        icon = { Icon(Icons.Default.History, null) },
                         label = { Text("Riwayat") }
                     )
                     NavigationBarItem(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Default.Person, contentDescription = null) },
+                        icon = { Icon(Icons.Default.Person, null) },
                         label = { Text("Profil") }
                     )
                 }
@@ -78,22 +111,27 @@ fun AbsensiOnlineApp() {
                     modifier = Modifier.padding(padding),
                     onAction = { message = it }
                 )
+
                 1 -> SimpleInfoScreen(
                     modifier = Modifier.padding(padding),
                     title = "Riwayat Absensi",
-                    detail = "Riwayat absensi akan ditampilkan setelah database online dihubungkan."
+                    detail = "Riwayat akan tersedia setelah login dan integrasi database selesai."
                 )
+
                 else -> SimpleInfoScreen(
                     modifier = Modifier.padding(padding),
                     title = "Profil Karyawan",
-                    detail = "Informasi akun karyawan akan tersedia setelah fitur login dibuat."
+                    detail = "Informasi akun akan tersedia setelah fitur login dibuat."
                 )
             }
+
             if (message.isNotBlank()) {
                 AlertDialog(
                     onDismissRequest = { message = "" },
                     confirmButton = {
-                        TextButton(onClick = { message = "" }) { Text("Tutup") }
+                        TextButton(onClick = { message = "" }) {
+                            Text("Tutup")
+                        }
                     },
                     title = { Text("Informasi") },
                     text = { Text(message) }
@@ -104,76 +142,117 @@ fun AbsensiOnlineApp() {
 }
 
 @Composable
-fun HomeScreen(modifier: Modifier = Modifier, onAction: (String) -> Unit) {
+fun HomeScreen(
+    modifier: Modifier = Modifier,
+    onAction: (String) -> Unit
+) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(20.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Text("Selamat datang!", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-            Text("Sistem kehadiran karyawan", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Selamat datang!",
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Sistem kehadiran karyawan",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
+
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
+                ) {
                     Text("STATUS HARI INI", fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     Text("Belum melakukan absensi", fontSize = 18.sp)
-                    Text("Waktu dan status akan tercatat setelah sistem absensi diaktifkan.")
+                    Text("Status akan diperbarui setelah fitur absensi aktif.")
                 }
             }
         }
+
         item {
             Text("Menu Absensi", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
-                    onClick = { onAction("Fitur absen masuk akan diaktifkan pada tahap GPS + QR + selfie.") },
+                    onClick = {
+                        onAction("Fitur absen masuk akan dibuat dengan verifikasi GPS, QR Code, dan selfie.")
+                    },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Login, contentDescription = null)
+                    Icon(Icons.Default.Login, null)
                     Spacer(Modifier.width(6.dp))
                     Text("Absen Masuk")
                 }
+
                 OutlinedButton(
-                    onClick = { onAction("Fitur absen pulang akan diaktifkan pada tahap GPS + QR + selfie.") },
+                    onClick = {
+                        onAction("Fitur absen pulang akan dibuat pada tahap berikutnya.")
+                    },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Logout, contentDescription = null)
+                    Icon(Icons.Default.Logout, null)
                     Spacer(Modifier.width(6.dp))
                     Text("Absen Pulang")
                 }
             }
         }
+
         item {
             Text("Informasi Sistem", fontSize = 19.sp, fontWeight = FontWeight.Bold)
             InfoRow(Icons.Default.LocationOn, "Lokasi kantor", "Direncanakan 2–5 lokasi")
             InfoRow(Icons.Default.QrCodeScanner, "Verifikasi QR", "Belum diaktifkan")
             InfoRow(Icons.Default.CameraAlt, "Foto selfie", "Belum diaktifkan")
-            InfoRow(Icons.Default.CloudDone, "Database online", "Belum dihubungkan")
-        }
-        item {
-            Text(
-                "Catatan: Ini adalah fondasi antarmuka. Tombol absensi belum menyimpan data ke server.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
-            )
+            InfoRow(Icons.Default.CloudDone, "Supabase", "Konfigurasi koneksi ditambahkan")
         }
     }
 }
 
 @Composable
-fun InfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, value: String) {
+fun InfoRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    value: String
+) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(value) },
-        leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+        leadingContent = {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
     )
     HorizontalDivider()
 }
 
 @Composable
-fun SimpleInfoScreen(modifier: Modifier = Modifier, title: String, detail: String) {
-    Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+fun SimpleInfoScreen(
+    modifier: Modifier = Modifier,
+    title: String,
+    detail: String
+) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, fontSize = 23.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
