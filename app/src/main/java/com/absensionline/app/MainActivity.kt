@@ -20,11 +20,12 @@ import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.storage.Storage
 
-// GANTI kedua nilai ini dengan data dari project Supabase kamu.
-private const val SUPABASE_URL = "MASUKKAN_PROJECT_URL"
-private const val SUPABASE_KEY = "MASUKKAN_PUBLISHABLE_KEY"
+private const val SUPABASE_URL =
+    "https://wgnseadxgtbctfmytypb.supabase.co"
 
-// Koneksi Supabase
+private const val SUPABASE_KEY =
+    "sb_publishable_1wprR3MoLQdKjYm0fE4U0Q_QC8z08gZ"
+
 object SupabaseConnection {
     val client = createSupabaseClient(
         supabaseUrl = SUPABASE_URL,
@@ -72,7 +73,7 @@ fun AbsensiOnlineApp() {
                     actions = {
                         IconButton(
                             onClick = {
-                                message = "Koneksi Supabase sudah dikonfigurasi. Login dan pengujian server akan dibuat pada tahap berikutnya."
+                                message = "Koneksi Supabase sudah dikonfigurasi. Fitur login dan pengujian server akan dibuat berikutnya."
                             }
                         ) {
                             Icon(
@@ -115,13 +116,13 @@ fun AbsensiOnlineApp() {
                 1 -> SimpleInfoScreen(
                     modifier = Modifier.padding(padding),
                     title = "Riwayat Absensi",
-                    detail = "Riwayat akan tersedia setelah login dan integrasi database selesai."
+                    detail = "Riwayat tersedia setelah login dan integrasi database selesai."
                 )
 
                 else -> SimpleInfoScreen(
                     modifier = Modifier.padding(padding),
                     title = "Profil Karyawan",
-                    detail = "Informasi akun akan tersedia setelah fitur login dibuat."
+                    detail = "Informasi akun tersedia setelah fitur login dibuat."
                 )
             }
 
@@ -184,7 +185,11 @@ fun HomeScreen(
         }
 
         item {
-            Text("Menu Absensi", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Menu Absensi",
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold
+            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
@@ -212,11 +217,15 @@ fun HomeScreen(
         }
 
         item {
-            Text("Informasi Sistem", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Informasi Sistem",
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold
+            )
             InfoRow(Icons.Default.LocationOn, "Lokasi kantor", "Direncanakan 2–5 lokasi")
             InfoRow(Icons.Default.QrCodeScanner, "Verifikasi QR", "Belum diaktifkan")
             InfoRow(Icons.Default.CameraAlt, "Foto selfie", "Belum diaktifkan")
-            InfoRow(Icons.Default.CloudDone, "Supabase", "Konfigurasi koneksi ditambahkan")
+            InfoRow(Icons.Default.CloudDone, "Supabase", "Konfigurasi ditambahkan")
         }
     }
 }
@@ -254,7 +263,11 @@ fun SimpleInfoScreen(
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text(
+                title,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold
+            )
             Spacer(Modifier.height(10.dp))
             Text(detail)
         }
