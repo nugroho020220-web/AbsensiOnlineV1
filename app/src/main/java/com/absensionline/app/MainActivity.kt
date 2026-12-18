@@ -2,6 +2,7 @@
 package com.absensionline.app
 
 import android.os.Bundle
+import org.json.JSONArray
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -23,6 +25,7 @@ import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email as EmailProvider
 import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.storage.Storage
 import kotlinx.coroutines.launch
 
@@ -46,11 +49,12 @@ object SupabaseConnection {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
-                    primary = androidx.compose.ui.graphics.Color(0xFF1769AA),
-                    secondary = androidx.compose.ui.graphics.Color(0xFF16A085)
+                    primary = Color(0xFF1769AA),
+                    secondary = Color(0xFF16A085)
                 )
             ) {
                 AbsensiOnlineApp()
@@ -62,40 +66,124 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AbsensiOnlineApp() {
     var loggedIn by remember { mutableStateOf(false) }
-    var loggedInEmail by remember { mutableStateOf("") }
-
-    if (loggedIn) {
-        WelcomeScreen(
-            email = loggedInEmail,
-            onLogout = {
-                loggedIn = false
-                loggedInEmail = ""
-            }
-        )
-    } else {
-        LoginScreen(
-            onLoginSuccess = { email ->
-                loggedInEmail = email
-                loggedIn = true
-            }
-        )
-    }
-}
-
-@Composable
-fun LoginScreen(
-    onLoginSuccess: (String) -> Unit
-) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var userName by remember { mutableStateOf("") }
+    var userEmail by remember { mutableStateOf("") }
+    var userRole by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
 
+    if (!loggedIn) {
+        LoginScreen(
+            isLoading = isLoading,
+            errorMessage = errorMessage,
+            onLogin = { email, password ->
+                scope.launch {
+                    isLoading = true
+                    errorMessage = ""
+
+                    try {
+                        SupabaseConnection.client.auth.signInWith(
+                            EmailProvider
+                        ) {
+                            this.email = email.trim()
+                            this.password = password
+                        }
+
+                        val userId = SupabaseConnection.client.auth
+                            .currentUserOrNull()?.id
+                            ?: throw Exception("ID akun tidak ditemukan.")
+
+                        val result = SupabaseConnection.client
+                            .from("profiles")
+                            .select(
+                                columns = Columns.list("full_name", "role")
+                            ) {
+                                filter {
+                                    eq("id", userId)
+                                }
+                            }
+
+                        val rows = JSONArray(result.data)
+
+                        if (rows.length() == 0) {
+                            throw Exception(
+                                "Profil akun tidak ditemukan. Periksa tabel profiles."
+                            )
+                        }
+
+                        val profile = rows.getJSONObject(0)
+
+                        userName = profile.optString("full_name", "Pengguna")
+                        userRole = profile.optString("role", "")
+                        userEmail = email.trim()
+
+                        if (userRole.isBlank()) {
+                            throw Exception("Role akun belum diatur.")
+                        }
+
+                        loggedIn = true
+
+                    } catch (e: Exception) {
+                        errorMessage = e.message
+                            ?: "Login gagal. Periksa akun dan koneksi."
+                    } finally {
+                        isLoading = false
+                    }
+                }
+            }
+        )
+    } else {
+        if (userRole == "admin") {
+            AdminDashboard(
+                name = userName,
+                email = userEmail,
+                onLogout = {
+                    scope.launch {
+                        try {
+                            SupabaseConnection.client.auth.signOut()
+                        } finally {
+                            loggedIn = false
+                            userName = ""
+                            userEmail = ""
+                            userRole = ""
+                        }
+                    }
+                }
+            )
+        } else {
+            EmployeeDashboard(
+                name = userName,
+                email = userEmail,
+                onLogout = {
+                    scope.launch {
+                        try {
+                            SupabaseConnection.client.auth.signOut()
+                        } finally {
+                            loggedIn = false
+                            userName = ""
+                            userEmail = ""
+                            userRole = ""
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun LoginScreen(
+    isLoading: Boolean,
+    errorMessage: String,
+    onLogin: (String, String) -> Unit
+) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+
     Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+        modifier = Modifier.fillMaxSize()
     ) {
         Column(
             modifier = Modifier
@@ -106,23 +194,19 @@ fun LoginScreen(
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "AbsensiOnlineZjero",
+                "AbsensiOnlineZjero",
                 fontSize = 27.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
 
             Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Sistem Absensi Karyawan Online",
-                fontSize = 14.sp
-            )
+            Text("Sistem Absensi Karyawan Online")
 
             Spacer(modifier = Modifier.height(32.dp))
 
             Text(
-                text = "LOGIN",
+                "LOGIN",
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -131,10 +215,7 @@ fun LoginScreen(
 
             OutlinedTextField(
                 value = email,
-                onValueChange = {
-                    email = it
-                    errorMessage = ""
-                },
+                onValueChange = { email = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Email") },
                 leadingIcon = {
@@ -147,10 +228,7 @@ fun LoginScreen(
 
             OutlinedTextField(
                 value = password,
-                onValueChange = {
-                    password = it
-                    errorMessage = ""
-                },
+                onValueChange = { password = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Password") },
                 leadingIcon = {
@@ -164,7 +242,7 @@ fun LoginScreen(
 
             if (errorMessage.isNotBlank()) {
                 Text(
-                    text = errorMessage,
+                    errorMessage,
                     color = MaterialTheme.colorScheme.error
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -173,29 +251,9 @@ fun LoginScreen(
             Button(
                 onClick = {
                     if (email.isBlank() || password.isBlank()) {
-                        errorMessage = "Email dan password wajib diisi."
-                    } else {
-                        scope.launch {
-                            isLoading = true
-                            errorMessage = ""
-
-                            try {
-                                SupabaseConnection.client.auth.signInWith(
-                                    EmailProvider
-                                ) {
-                                    this.email = email.trim()
-                                    this.password = password
-                                }
-
-                                onLoginSuccess(email.trim())
-                            } catch (e: Exception) {
-                                errorMessage =
-                                    e.message ?: "Login gagal. Periksa koneksi dan akun."
-                            } finally {
-                                isLoading = false
-                            }
-                        }
+                        return@Button
                     }
+                    onLogin(email, password)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -216,48 +274,120 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "Gunakan email dan password akun yang sudah terdaftar.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                "Gunakan email dan password akun terdaftar.",
+                fontSize = 12.sp
             )
         }
     }
 }
 
 @Composable
-fun WelcomeScreen(
+fun AdminDashboard(
+    name: String,
     email: String,
     onLogout: () -> Unit
+) {
+    DashboardLayout(
+        title = "Dashboard Admin",
+        name = name,
+        email = email,
+        onLogout = onLogout
+    ) {
+        DashboardMenu("Data Karyawan")
+        DashboardMenu("Tambah Karyawan")
+        DashboardMenu("Lokasi Kantor")
+        DashboardMenu("Absensi Hari Ini")
+        DashboardMenu("Riwayat Absensi")
+        DashboardMenu("Pengaturan")
+    }
+}
+
+@Composable
+fun EmployeeDashboard(
+    name: String,
+    email: String,
+    onLogout: () -> Unit
+) {
+    DashboardLayout(
+        title = "Dashboard Karyawan",
+        name = name,
+        email = email,
+        onLogout = onLogout
+    ) {
+        DashboardMenu("Absen Masuk")
+        DashboardMenu("Absen Pulang")
+        DashboardMenu("Riwayat Absensi Saya")
+        DashboardMenu("Profil Saya")
+    }
+}
+
+@Composable
+fun DashboardLayout(
+    title: String,
+    name: String,
+    email: String,
+    onLogout: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp)
     ) {
         Text(
-            text = "Login Berhasil",
-            fontSize = 26.sp,
+            title,
+            fontSize = 25.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-        Text("Akun berhasil masuk ke Supabase.")
+        Text(
+            "Selamat datang, $name",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(email)
+        Text(email, fontSize = 13.sp)
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        Button(
+        content()
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        OutlinedButton(
             onClick = onLogout,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Keluar")
+        }
+    }
+}
+
+@Composable
+fun DashboardMenu(title: String) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = 2.dp
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
