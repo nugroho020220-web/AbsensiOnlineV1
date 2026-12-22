@@ -1,236 +1,219 @@
-@Composable
-fun AttendanceReportScreen(
-    initialDate: String = LocalDate.now(TIMOR_LESTE_ZONE).toString()
+package com.absensionline.app
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.from
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.android.Android
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.Instant
+import java.time.Duration
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+private const val SUPABASE_URL =
+    "https://wgnseadxgtbctfmytypb.supabase.co"
+
+private const val SUPABASE_KEY =
+    "sb_publishable_1wprR3MoLQdKjYm0fE4U0Q_QC8z08g"
+
+private val httpClient = HttpClient(Android)
+
+private val TIMOR_LESTE_ZONE = ZoneId.of("Asia/Dili")
+
+private val TIMOR_LESTE_FORMATTER =
+    DateTimeFormatter.ofPattern(
+        "dd-MM-yyyy HH:mm:ss",
+        Locale("id", "ID")
+    )
+
+private val DATE_FORMATTER =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd")
+
+private fun formatTimorLesteTime(timestamp: String?): String {
+    if (timestamp.isNullOrBlank()) return "Belum absen"
+
+    return try {
+        Instant.parse(timestamp)
+            .atZone(TIMOR_LESTE_ZONE)
+            .format(TIMOR_LESTE_FORMATTER)
+    } catch (e: Exception) {
+        timestamp
+    }
+}
+
+private fun getLocalTime(timestamp: String?): LocalTime? {
+    if (timestamp.isNullOrBlank()) return null
+    return try {
+        Instant.parse(timestamp)
+            .atZone(TIMOR_LESTE_ZONE)
+            .toLocalTime()
+    } catch (e: Exception) {
+        null
+    }
+}
+
+private fun shiftName(type: String?): String {
+    return when (type) {
+        "shift_1" -> "Shift 1"
+        "shift_2" -> "Shift 2"
+        else -> "Belum ditentukan"
+    }
+}
+
+private fun shiftStart(type: String): LocalTime {
+    return if (type == "shift_2") {
+        LocalTime.of(16, 0)
+    } else {
+        LocalTime.of(8, 0)
+    }
+}
+
+private val supabase = createSupabaseClient(
+    supabaseUrl = SUPABASE_URL,
+    supabaseKey = SUPABASE_KEY
 ) {
-    val scope = rememberCoroutineScope()
+    install(Auth)
+    install(Postgrest)
+}
 
-    var selectedDate by remember { mutableStateOf(initialDate) }
-    var employees by remember {
-        mutableStateOf<List<ProfileData>>(emptyList())
-    }
+@Serializable
+data class ProfileData(
+    val id: String,
+    val full_name: String = "",
+    val employee_code: String? = null,
+    val role: String = "employee",
+    val office_id: String? = null
+)
 
-    var attendanceRecords by remember {
-        mutableStateOf<List<AttendanceData>>(emptyList())
-    }
+@Serializable
+data class OfficeData(
+    val id: String,
+    val name: String,
+    val address: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val radius_meters: Int = 300,
+    val is_active: Boolean? = true
+)
 
-    var schedules by remember {
-        mutableStateOf<List<ShiftScheduleData>>(emptyList())
-    }
+@Serializable
+data class OfficeInsert(
+    val name: String,
+    val address: String,
+    val latitude: Double,
+    val longitude: Double,
+    val radius_meters: Int,
+    val is_active: Boolean = true
+)
 
-    var loading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    var loaded by remember { mutableStateOf(false) }
+@Serializable
+data class AttendanceData(
+    val id: String,
+    val employee_id: String,
+    val office_id: String,
+    val work_date: String,
+    val check_in: String? = null,
+    val check_out: String? = null,
+    val check_in_lat: Double? = null,
+    val check_in_lng: Double? = null,
+    val check_out_lat: Double? = null,
+    val check_out_lng: Double? = null,
+    val check_in_method: String? = null,
+    val check_out_method: String? = null,
+    val qr_verified: Boolean? = false,
+    val selfie_path: String? = null
+)
 
-    suspend fun loadReport() {
-        loading = true
-        message = ""
-        loaded = false
+@Serializable
+data class AttendanceInsert(
+    val employee_id: String,
+    val office_id: String,
+    val work_date: String,
+    val check_in: String,
+    val check_in_lat: Double,
+    val check_in_lng: Double,
+    val check_in_method: String = "gps"
+)
 
-        try {
-            LocalDate.parse(selectedDate.trim())
+@Serializable
+data class AttendanceCheckoutUpdate(
+    val check_out: String,
+    val check_out_lat: Double,
+    val check_out_lng: Double,
+    val check_out_method: String = "gps"
+)
 
-            employees = supabase
-                .from("profiles")
-                .select {
-                    filter {
-                        eq("role", "employee")
-                    }
-                }
-                .decodeList<ProfileData>()
-                .sortedBy { it.full_name }
+@Serializable
+data class ShiftScheduleData(
+    val id: String,
+    val employee_id: String,
+    val work_date: String,
+    val shift_type: String
+)
 
-            attendanceRecords = supabase
-                .from("attendance")
-                .select {
-                    filter {
-                        eq("work_date", selectedDate.trim())
-                    }
-                }
-                .decodeList<AttendanceData>()
+@Serializable
+data class ShiftScheduleInsert(
+    val employee_id: String,
+    val work_date: String,
+    val shift_type: String
+)
 
-            schedules = supabase
-                .from("shift_schedules")
-                .select {
-                    filter {
-                        eq("work_date", selectedDate.trim())
-                    }
-                }
-                .decodeList<ShiftScheduleData>()
+@Serializable
+data class ShiftScheduleUpdate(
+    val shift_type: String,
+    val updated_at: String
+)
 
-            loaded = true
-        } catch (e: Exception) {
-            message = "Gagal mengambil laporan: ${e.message}"
-        }
-
-        loading = false
-    }
-
-    LaunchedEffect(Unit) {
-        loadReport()
-    }
-
-    val attendanceMap = attendanceRecords.associateBy { it.employee_id }
-    val scheduleMap = schedules.associateBy { it.employee_id }
-
-    val presentCount = employees.count {
-        attendanceMap[it.id]?.check_in != null
-    }
-
-    val absentCount = employees.size - presentCount
-
-    val lateCount = employees.count { employee ->
-        val schedule = scheduleMap[employee.id]
-        val attendance = attendanceMap[employee.id]
-        val checkInTime = getLocalTime(attendance?.check_in)
-
-        schedule != null &&
-            checkInTime != null &&
-            checkInTime.isAfter(shiftStart(schedule.shift_type))
-    }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            "Laporan Absensi Karyawan",
-            style = MaterialTheme.typography.titleLarge
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        OutlinedTextField(
-            value = selectedDate,
-            onValueChange = { selectedDate = it },
-            label = { Text("Tanggal laporan (YYYY-MM-DD)") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Button(
-            onClick = {
-                scope.launch {
-                    loadReport()
-                }
-            },
-            enabled = !loading,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp)
-                )
-            } else {
-                Icon(Icons.Default.Search, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("TAMPILKAN LAPORAN")
-            }
-        }
-
-        if (message.isNotBlank()) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(message, color = MaterialTheme.colorScheme.error)
-        }
-
-        if (loaded) {
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                "Tanggal: $selectedDate",
-                style = MaterialTheme.typography.titleMedium
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ReportSummaryCard(
-                    title = "Karyawan",
-                    value = employees.size.toString(),
-                    modifier = Modifier.weight(1f)
-                )
-
-                ReportSummaryCard(
-                    title = "Hadir",
-                    value = presentCount.toString(),
-                    modifier = Modifier.weight(1f)
-                )
-
-                ReportSummaryCard(
-                    title = "Belum",
-                    value = absentCount.toString(),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            ReportSummaryCard(
-                title = "Terlambat",
-                value = lateCount.toString(),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (employees.isEmpty()) {
-                Text("Belum ada data karyawan.")
-            } else {
-                employees.forEach { employee ->
-                    val attendance = attendanceMap[employee.id]
-                    val schedule = scheduleMap[employee.id]
-                    val checkInTime = getLocalTime(attendance?.check_in)
-
-                    val status = when {
-                        schedule == null -> "Jadwal belum dibuat"
-                        attendance?.check_in == null -> "Belum absen"
-                        checkInTime != null &&
-                            checkInTime.isAfter(shiftStart(schedule.shift_type)) ->
-                            "Terlambat"
-                        else -> "Tepat waktu"
-                    }
-
-                    val lateMinutes = if (
-                        schedule != null &&
-                        checkInTime != null &&
-                        checkInTime.isAfter(shiftStart(schedule.shift_type))
-                    ) {
-                        Duration.between(
-                            shiftStart(schedule.shift_type),
-                            checkInTime
-                        ).toMinutes()
-                    } else {
-                        0L
-                    }
-
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 5.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                employee.full_name,
-                                style = MaterialTheme.typography.titleMedium
-                            )
-
-                            Text("Kode: ${employee.employee_code ?: "-"}")
-                            Text("Shift: ${shiftName(schedule?.shift_type)}")
-                            Text("Masuk: ${formatTimorLesteTime(attendance?.check_in)}")
-                            Text("Pulang: ${formatTimorLesteTime(attendance?.check_out)}")
-
-                            Text(
-                                "Status: $status",
-                                color = when (status) {
-                                    "Terlambat" -> MaterialTheme.colorScheme.error
-                                    "Tepat waktu" -> MaterialTheme.colorScheme.primary
-                                    else -> MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-
-                            if (lateMinutes > 0) {
-                                Text("Terlambat $lateMinutes menit")
-                            }
-                        }
-                    }
-                }
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme {
+                AbsensiApp()
             }
         }
     }
