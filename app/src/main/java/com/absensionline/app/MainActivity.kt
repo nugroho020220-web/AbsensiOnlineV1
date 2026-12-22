@@ -1,3 +1,4 @@
+
 package com.absensionline.app
 
 import android.Manifest
@@ -40,9 +41,14 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.time.LocalDate
+import java.time.Instant
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 private const val SUPABASE_URL =
     "https://wgnseadxgtbctfmytypb.supabase.co"
@@ -72,10 +78,14 @@ data class ProfileData(
 @Serializable
 data class OfficeData(
     val id: String,
-    val name: String
+    val name: String,
+    val address: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val radius_meters: Int = 300,
+    val is_active: Boolean? = true
 )
 
-// PERBAIKAN: latitude, bukan latitute
 @Serializable
 data class OfficeInsert(
     val name: String,
@@ -84,6 +94,43 @@ data class OfficeInsert(
     val longitude: Double,
     val radius_meters: Int,
     val is_active: Boolean = true
+)
+
+@Serializable
+data class AttendanceData(
+    val id: String,
+    val employee_id: String,
+    val office_id: String,
+    val work_date: String,
+    val check_in: String? = null,
+    val check_out: String? = null,
+    val check_in_lat: Double? = null,
+    val check_in_lng: Double? = null,
+    val check_out_lat: Double? = null,
+    val check_out_lng: Double? = null,
+    val check_in_method: String? = null,
+    val check_out_method: String? = null,
+    val qr_verified: Boolean? = false,
+    val selfie_path: String? = null
+)
+
+@Serializable
+data class AttendanceInsert(
+    val employee_id: String,
+    val office_id: String,
+    val work_date: String,
+    val check_in: String,
+    val check_in_lat: Double,
+    val check_in_lng: Double,
+    val check_in_method: String = "gps"
+)
+
+@Serializable
+data class AttendanceCheckoutUpdate(
+    val check_out: String,
+    val check_out_lat: Double,
+    val check_out_lng: Double,
+    val check_out_method: String = "gps"
 )
 
 class MainActivity : ComponentActivity() {
@@ -100,6 +147,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AbsensiApp() {
     val scope = rememberCoroutineScope()
+
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var profile by remember { mutableStateOf<ProfileData?>(null) }
@@ -122,6 +170,7 @@ fun AbsensiApp() {
                     scope.launch {
                         loading = true
                         message = ""
+
                         try {
                             supabase.auth.signInWith(Email) {
                                 this.email = email.trim()
@@ -132,8 +181,7 @@ fun AbsensiApp() {
                                 supabase.auth.currentUserOrNull()?.id
 
                             if (userId == null) {
-                                message =
-                                    "Login berhasil, tetapi data pengguna tidak ditemukan."
+                                message = "Data pengguna tidak ditemukan."
                             } else {
                                 val result = supabase
                                     .from("profiles")
@@ -147,13 +195,13 @@ fun AbsensiApp() {
                                 profile = result.firstOrNull()
 
                                 if (profile == null) {
-                                    message =
-                                        "Profil pengguna tidak ditemukan."
+                                    message = "Profil pengguna tidak ditemukan."
                                 }
                             }
                         } catch (e: Exception) {
                             message = "Login gagal: ${e.message}"
                         }
+
                         loading = false
                     }
                 }
@@ -167,6 +215,7 @@ fun AbsensiApp() {
                             supabase.auth.signOut()
                         } catch (_: Exception) {
                         }
+
                         profile = null
                         password = ""
                     }
@@ -206,6 +255,7 @@ fun LoginScreen(
             "ABSENSI ONLINE",
             style = MaterialTheme.typography.headlineMedium
         )
+
         Text("Silakan masuk ke akun Anda")
 
         Spacer(modifier = Modifier.height(30.dp))
@@ -258,7 +308,10 @@ fun LoginScreen(
 
         if (message.isNotBlank()) {
             Spacer(modifier = Modifier.height(16.dp))
-            Text(message, color = MaterialTheme.colorScheme.error)
+            Text(
+                message,
+                color = MaterialTheme.colorScheme.error
+            )
         }
     }
 }
@@ -286,6 +339,7 @@ fun DashboardScreen(
                     "Absensi Online",
                     style = MaterialTheme.typography.headlineSmall
                 )
+
                 Text(
                     if (profile.role == "admin")
                         "Dashboard Admin"
@@ -301,19 +355,15 @@ fun DashboardScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor =
-                    MaterialTheme.colorScheme.primaryContainer
-            )
-        ) {
+        Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text("Selamat datang")
+
                 Text(
                     profile.full_name,
                     style = MaterialTheme.typography.titleLarge
                 )
+
                 Text("Role: ${profile.role}")
             }
         }
@@ -330,18 +380,23 @@ fun DashboardScreen(
                 DashboardMenu("Data Karyawan", Icons.Default.People) {
                     selectedMenu = "Data Karyawan"
                 }
+
                 DashboardMenu("Tambah Karyawan", Icons.Default.PersonAdd) {
                     selectedMenu = "Tambah Karyawan"
                 }
+
                 DashboardMenu("Lokasi Kantor", Icons.Default.LocationOn) {
                     selectedMenu = "Lokasi Kantor"
                 }
+
                 DashboardMenu("Absensi Hari Ini", Icons.Default.Today) {
                     selectedMenu = "Absensi Hari Ini"
                 }
+
                 DashboardMenu("Riwayat Absensi", Icons.Default.History) {
                     selectedMenu = "Riwayat Absensi"
                 }
+
                 DashboardMenu("Pengaturan", Icons.Default.Settings) {
                     selectedMenu = "Pengaturan"
                 }
@@ -354,12 +409,15 @@ fun DashboardScreen(
                 DashboardMenu("Absen Masuk", Icons.Default.Login) {
                     selectedMenu = "Absen Masuk"
                 }
+
                 DashboardMenu("Absen Pulang", Icons.Default.Logout) {
                     selectedMenu = "Absen Pulang"
                 }
+
                 DashboardMenu("Riwayat Absensi Saya", Icons.Default.History) {
                     selectedMenu = "Riwayat Absensi Saya"
                 }
+
                 DashboardMenu("Profil Saya", Icons.Default.Person) {
                     selectedMenu = "Profil Saya"
                 }
@@ -367,8 +425,12 @@ fun DashboardScreen(
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { selectedMenu = "" }) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Kembali")
+                    Icon(
+                        Icons.Default.ArrowBack,
+                        contentDescription = "Kembali"
+                    )
                 }
+
                 Text(
                     selectedMenu,
                     style = MaterialTheme.typography.titleLarge
@@ -379,6 +441,23 @@ fun DashboardScreen(
                 "Tambah Karyawan" -> AddEmployeeScreen()
                 "Data Karyawan" -> EmployeeListScreen()
                 "Lokasi Kantor" -> OfficeLocationScreen()
+
+                "Absen Masuk" -> AttendanceScreen(
+                    profile = profile,
+                    isCheckIn = true
+                )
+
+                "Absen Pulang" -> AttendanceScreen(
+                    profile = profile,
+                    isCheckIn = false
+                )
+
+                "Riwayat Absensi Saya" -> EmployeeAttendanceHistory(
+                    profile = profile
+                )
+
+                "Profil Saya" -> EmployeeProfileScreen(profile)
+
                 else -> Text(
                     "Menu $selectedMenu akan dilanjutkan pada tahap berikutnya."
                 )
@@ -408,128 +487,262 @@ fun DashboardMenu(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary
             )
+
             Spacer(modifier = Modifier.width(16.dp))
+
             Text(title, style = MaterialTheme.typography.titleMedium)
+
             Spacer(modifier = Modifier.weight(1f))
+
             Icon(Icons.Default.ChevronRight, contentDescription = null)
         }
     }
 }
 
-@Composable
-fun OfficeLocationScreen() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+suspend fun getCurrentLocation(context: Context): Location =
+    suspendCancellableCoroutine { continuation ->
 
-    var officeName by remember { mutableStateOf("") }
-    var officeAddress by remember {
-        mutableStateOf("Dili, Timor-Leste")
-    }
-    var latitude by remember {
-        mutableStateOf<Double?>(-8.5758468)
-    }
-    var longitude by remember {
-        mutableStateOf<Double?>(125.5809111)
-    }
-    var radius by remember { mutableStateOf("300") }
-    var loading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
+        val manager =
+            context.getSystemService(Context.LOCATION_SERVICE)
+                as LocationManager
 
-    fun getGpsLocation() {
         try {
-            val locationManager =
-                context.getSystemService(Context.LOCATION_SERVICE)
-                    as LocationManager
+            val providers = listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER
+            )
+
+            val lastLocation = providers
+                .filter { manager.isProviderEnabled(it) }
+                .mapNotNull {
+                    try {
+                        manager.getLastKnownLocation(it)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                .maxByOrNull { it.time }
+
+            if (
+                lastLocation != null &&
+                System.currentTimeMillis() - lastLocation.time < 120000
+            ) {
+                continuation.resume(lastLocation)
+                return@suspendCancellableCoroutine
+            }
+
+            val provider = providers.firstOrNull {
+                manager.isProviderEnabled(it)
+            } ?: throw Exception("GPS atau jaringan lokasi tidak aktif.")
 
             val listener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
-                    latitude = location.latitude
-                    longitude = location.longitude
-                    message = "Lokasi GPS berhasil didapatkan."
+                    if (continuation.isActive) {
+                        continuation.resume(location)
+                    }
 
                     try {
-                        locationManager.removeUpdates(this)
+                        manager.removeUpdates(this)
                     } catch (_: Exception) {
                     }
                 }
             }
 
-            val lastLocation =
-                locationManager.getLastKnownLocation(
-                    LocationManager.GPS_PROVIDER
-                )
-
-            if (lastLocation != null) {
-                latitude = lastLocation.latitude
-                longitude = lastLocation.longitude
-                message = "Lokasi GPS berhasil didapatkan."
-            } else {
-                locationManager.requestSingleUpdate(
-                    LocationManager.GPS_PROVIDER,
-                    listener,
-                    Looper.getMainLooper()
-                )
-                message =
-                    "Sedang mencari lokasi GPS. Tunggu di tempat terbuka."
+            continuation.invokeOnCancellation {
+                try {
+                    manager.removeUpdates(listener)
+                } catch (_: Exception) {
+                }
             }
+
+            manager.requestSingleUpdate(
+                provider,
+                listener,
+                Looper.getMainLooper()
+            )
         } catch (e: Exception) {
-            message = "Gagal mengambil GPS: ${e.message}"
+            if (continuation.isActive) {
+                continuation.resumeWithException(e)
+            }
         }
     }
 
-    val locationPermissionLauncher =
+@Composable
+fun AttendanceScreen(
+    profile: ProfileData,
+    isCheckIn: Boolean
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var distanceText by remember { mutableStateOf("") }
+
+    suspend fun processAttendance() {
+        loading = true
+        message = ""
+        distanceText = ""
+
+        try {
+            val employeeId =
+                supabase.auth.currentUserOrNull()?.id
+                    ?: throw Exception("Sesi login tidak ditemukan.")
+
+            val officeId = profile.office_id
+                ?: throw Exception("Akun belum memiliki lokasi kantor.")
+
+            val offices = supabase
+                .from("offices")
+                .select {
+                    filter {
+                        eq("id", officeId)
+                        eq("is_active", true)
+                    }
+                }
+                .decodeList<OfficeData>()
+
+            val office = offices.firstOrNull()
+                ?: throw Exception("Lokasi kantor tidak ditemukan atau tidak aktif.")
+
+            val officeLat = office.latitude
+                ?: throw Exception("Latitude kantor belum diatur.")
+
+            val officeLng = office.longitude
+                ?: throw Exception("Longitude kantor belum diatur.")
+
+            val today = LocalDate.now().toString()
+
+            val existing = supabase
+                .from("attendance")
+                .select {
+                    filter {
+                        eq("employee_id", employeeId)
+                        eq("work_date", today)
+                    }
+                }
+                .decodeList<AttendanceData>()
+
+            val currentAttendance = existing.firstOrNull()
+
+            if (isCheckIn && currentAttendance?.check_in != null) {
+                throw Exception("Anda sudah melakukan Absen Masuk hari ini.")
+            }
+
+            if (!isCheckIn && currentAttendance == null) {
+                throw Exception("Anda belum melakukan Absen Masuk.")
+            }
+
+            if (!isCheckIn && currentAttendance?.check_out != null) {
+                throw Exception("Anda sudah melakukan Absen Pulang hari ini.")
+            }
+
+            val location = getCurrentLocation(context)
+
+            val results = FloatArray(1)
+
+            Location.distanceBetween(
+                location.latitude,
+                location.longitude,
+                officeLat,
+                officeLng,
+                results
+            )
+
+            val distance = results[0]
+            val radius = office.radius_meters
+
+            distanceText =
+                "Jarak dari kantor: ${distance.toInt()} meter"
+
+            if (distance > radius) {
+                throw Exception(
+                    "Anda berada di luar radius kantor. " +
+                        "Jarak maksimal $radius meter."
+                )
+            }
+
+            val timestamp = Instant.now().toString()
+
+            if (isCheckIn) {
+                supabase
+                    .from("attendance")
+                    .insert(
+                        AttendanceInsert(
+                            employee_id = employeeId,
+                            office_id = office.id,
+                            work_date = today,
+                            check_in = timestamp,
+                            check_in_lat = location.latitude,
+                            check_in_lng = location.longitude
+                        )
+                    )
+
+                message = "ABSEN MASUK BERHASIL!"
+            } else {
+                val attendance = currentAttendance
+                    ?: throw Exception("Data absensi tidak ditemukan.")
+
+                supabase
+                    .from("attendance")
+                    .update(
+                        AttendanceCheckoutUpdate(
+                            check_out = timestamp,
+                            check_out_lat = location.latitude,
+                            check_out_lng = location.longitude
+                        )
+                    ) {
+                        filter {
+                            eq("id", attendance.id)
+                        }
+                    }
+
+                message = "ABSEN PULANG BERHASIL!"
+            }
+        } catch (e: Exception) {
+            message = "Absensi gagal: ${e.message}"
+        }
+
+        loading = false
+    }
+
+    val permissionLauncher =
         rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestMultiplePermissions()
+            ActivityResultContracts.RequestMultiplePermissions()
         ) { permissions ->
+
             val granted =
                 permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
 
             if (granted) {
-                getGpsLocation()
+                scope.launch {
+                    processAttendance()
+                }
             } else {
-                message =
-                    "Izin lokasi diperlukan untuk mengambil GPS kantor."
+                message = "Izin GPS diperlukan untuk melakukan absensi."
             }
         }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 24.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "Tambah Lokasi Kantor",
-            style = MaterialTheme.typography.titleLarge
+            if (isCheckIn) "ABSEN MASUK" else "ABSEN PULANG",
+            style = MaterialTheme.typography.headlineSmall
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        Text(
-            "Koordinat kantor sudah diisi dari pin Google Maps. " +
-                "Radius absensi ditetapkan 300 meter."
-        )
+        Text("Nama: ${profile.full_name}")
+
+        Text("Kode karyawan: ${profile.employee_code ?: "-"}")
+
+        Text("Tanggal: ${LocalDate.now()}")
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text("Lokasi kantor mengikuti lokasi yang terhubung dengan akun Anda.")
 
         Spacer(modifier = Modifier.height(16.dp))
-
-        OutlinedTextField(
-            value = officeName,
-            onValueChange = { officeName = it },
-            label = { Text("Nama kantor") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        OutlinedTextField(
-            value = officeAddress,
-            onValueChange = { officeAddress = it },
-            label = { Text("Alamat kantor") },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
 
         Button(
             onClick = {
@@ -546,9 +759,268 @@ fun OfficeLocationScreen() {
                     ) == PackageManager.PERMISSION_GRANTED
 
                 if (fineGranted || coarseGranted) {
+                    scope.launch {
+                        processAttendance()
+                    }
+                } else {
+                    permissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                }
+            },
+            enabled = !loading,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(55.dp)
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            } else {
+                Icon(
+                    Icons.Default.LocationOn,
+                    contentDescription = null
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Text(
+                    if (isCheckIn)
+                        "AMBIL GPS & ABSEN MASUK"
+                    else
+                        "AMBIL GPS & ABSEN PULANG"
+                )
+            }
+        }
+
+        if (distanceText.isNotBlank()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(distanceText)
+        }
+
+        if (message.isNotBlank()) {
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                message,
+                color = if (message.contains("BERHASIL"))
+                    MaterialTheme.colorScheme.primary
+                else
+                    MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+@Composable
+fun EmployeeAttendanceHistory(profile: ProfileData) {
+    var records by remember {
+        mutableStateOf<List<AttendanceData>>(emptyList())
+    }
+
+    var loading by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf("") }
+
+    LaunchedEffect(profile.id) {
+        try {
+            records = supabase
+                .from("attendance")
+                .select {
+                    filter {
+                        eq("employee_id", profile.id)
+                    }
+                }
+                .decodeList<AttendanceData>()
+                .sortedByDescending { it.work_date }
+
+        } catch (e: Exception) {
+            message = "Gagal mengambil riwayat: ${e.message}"
+        }
+
+        loading = false
+    }
+
+    Column {
+        Text(
+            "Riwayat Absensi Saya",
+            style = MaterialTheme.typography.titleLarge
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (loading) {
+            CircularProgressIndicator()
+        } else if (records.isEmpty()) {
+            Text("Belum ada riwayat absensi.")
+        } else {
+            records.forEach { record ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            record.work_date,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        Text("Masuk: ${record.check_in ?: "Belum absen"}")
+                        Text("Pulang: ${record.check_out ?: "Belum absen"}")
+                    }
+                }
+            }
+        }
+
+        if (message.isNotBlank()) {
+            Text(message, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
+fun EmployeeProfileScreen(profile: ProfileData) {
+    Column {
+        Text(
+            "Profil Saya",
+            style = MaterialTheme.typography.titleLarge
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text("Nama: ${profile.full_name}")
+        Text("Email ID: ${profile.id}")
+        Text("Kode karyawan: ${profile.employee_code ?: "-"}")
+        Text("Role: ${profile.role}")
+        Text("ID kantor: ${profile.office_id ?: "-"}")
+    }
+}
+
+@Composable
+fun OfficeLocationScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var officeName by remember { mutableStateOf("") }
+    var officeAddress by remember {
+        mutableStateOf("Dili, Timor-Leste")
+    }
+
+    var latitude by remember {
+        mutableStateOf<Double?>(-8.5758468)
+    }
+
+    var longitude by remember {
+        mutableStateOf<Double?>(125.5809111)
+    }
+
+    var radius by remember { mutableStateOf("300") }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+
+    fun getGpsLocation() {
+        try {
+            val manager =
+                context.getSystemService(Context.LOCATION_SERVICE)
+                    as LocationManager
+
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    latitude = location.latitude
+                    longitude = location.longitude
+                    message = "Lokasi GPS berhasil didapatkan."
+
+                    try {
+                        manager.removeUpdates(this)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            val last = manager.getLastKnownLocation(
+                LocationManager.GPS_PROVIDER
+            )
+
+            if (last != null) {
+                latitude = last.latitude
+                longitude = last.longitude
+                message = "Lokasi GPS berhasil didapatkan."
+            } else {
+                manager.requestSingleUpdate(
+                    LocationManager.GPS_PROVIDER,
+                    listener,
+                    Looper.getMainLooper()
+                )
+
+                message = "Sedang mencari lokasi GPS."
+            }
+        } catch (e: Exception) {
+            message = "Gagal mengambil GPS: ${e.message}"
+        }
+    }
+
+    val permissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { permissions ->
+
+            if (
+                permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+            ) {
+                getGpsLocation()
+            } else {
+                message = "Izin lokasi diperlukan."
+            }
+        }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "Tambah Lokasi Kantor",
+            style = MaterialTheme.typography.titleLarge
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = officeName,
+            onValueChange = { officeName = it },
+            label = { Text("Nama kantor") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        OutlinedTextField(
+            value = officeAddress,
+            onValueChange = { officeAddress = it },
+            label = { Text("Alamat kantor") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Button(
+            onClick = {
+                val fine =
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                val coarse =
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                if (fine || coarse) {
                     getGpsLocation()
                 } else {
-                    locationPermissionLauncher.launch(
+                    permissionLauncher.launch(
                         arrayOf(
                             Manifest.permission.ACCESS_FINE_LOCATION,
                             Manifest.permission.ACCESS_COARSE_LOCATION
@@ -558,34 +1030,20 @@ fun OfficeLocationScreen() {
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Default.MyLocation, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
             Text("AMBIL GPS DARI HP")
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Card(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Text("Koordinat GPS kantor")
-                Text("Latitude: ${latitude ?: "Belum diambil"}")
-                Text("Longitude: ${longitude ?: "Belum diambil"}")
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
+        Text("Latitude: ${latitude ?: "-"}")
+        Text("Longitude: ${longitude ?: "-"}")
 
         OutlinedTextField(
             value = radius,
             onValueChange = { radius = it },
             label = { Text("Radius absensi (meter)") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
+            modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         Button(
             onClick = {
@@ -595,14 +1053,10 @@ fun OfficeLocationScreen() {
 
                     try {
                         val lat = latitude
-                            ?: throw Exception(
-                                "Koordinat latitude belum tersedia."
-                            )
+                            ?: throw Exception("Latitude belum tersedia.")
 
                         val lon = longitude
-                            ?: throw Exception(
-                                "Koordinat longitude belum tersedia."
-                            )
+                            ?: throw Exception("Longitude belum tersedia.")
 
                         val radiusValue = radius.toIntOrNull()
                             ?: throw Exception("Radius harus berupa angka.")
@@ -616,12 +1070,9 @@ fun OfficeLocationScreen() {
                         }
 
                         if (radiusValue <= 0) {
-                            throw Exception(
-                                "Radius harus lebih dari 0 meter."
-                            )
+                            throw Exception("Radius harus lebih dari 0.")
                         }
 
-                        // PERBAIKAN: mengirim field latitude yang benar
                         supabase
                             .from("offices")
                             .insert(
@@ -630,8 +1081,7 @@ fun OfficeLocationScreen() {
                                     address = officeAddress.trim(),
                                     latitude = lat,
                                     longitude = lon,
-                                    radius_meters = radiusValue,
-                                    is_active = true
+                                    radius_meters = radiusValue
                                 )
                             )
 
@@ -664,14 +1114,8 @@ fun OfficeLocationScreen() {
         }
 
         if (message.isNotBlank()) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                message,
-                color = if (message.contains("berhasil"))
-                    MaterialTheme.colorScheme.primary
-                else
-                    MaterialTheme.colorScheme.error
-            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(message)
         }
     }
 }
@@ -689,6 +1133,7 @@ fun AddEmployeeScreen() {
     var offices by remember {
         mutableStateOf<List<OfficeData>>(emptyList())
     }
+
     var selectedOffice by remember {
         mutableStateOf<OfficeData?>(null)
     }
@@ -793,33 +1238,28 @@ fun AddEmployeeScreen() {
                     message = ""
 
                     try {
-                        if (selectedOffice == null) {
-                            throw Exception(
-                                "Pilih lokasi kantor terlebih dahulu."
-                            )
-                        }
+                        val office = selectedOffice
+                            ?: throw Exception("Pilih lokasi kantor.")
 
-                        val accessToken =
+                        val token =
                             supabase.auth.currentSessionOrNull()?.accessToken
-                                ?: throw Exception(
-                                    "Sesi login tidak ditemukan. Silakan login ulang."
-                                )
+                                ?: throw Exception("Silakan login ulang.")
 
-                        val requestBody = buildJsonObject {
+                        val body = buildJsonObject {
                             put("full_name", fullName.trim())
                             put("employee_code", employeeCode.trim())
                             put("email", email.trim())
                             put("password", password)
-                            put("office_id", selectedOffice!!.id)
+                            put("office_id", office.id)
                         }
 
                         val response = httpClient.post(
                             "$SUPABASE_URL/functions/v1/smart-responder"
                         ) {
-                            header("Authorization", "Bearer $accessToken")
+                            header("Authorization", "Bearer $token")
                             header("apikey", SUPABASE_KEY)
                             contentType(ContentType.Application.Json)
-                            setBody(requestBody.toString())
+                            setBody(body.toString())
                         }
 
                         val result = response.bodyAsText()
@@ -835,9 +1275,9 @@ fun AddEmployeeScreen() {
                             password = ""
                             selectedOffice = null
                         } else {
-                            message =
-                                "Gagal menambahkan karyawan: $result"
+                            message = "Gagal menambahkan karyawan: $result"
                         }
+
                     } catch (e: Exception) {
                         message = "Terjadi kesalahan: ${e.message}"
                     }
@@ -889,11 +1329,11 @@ fun EmployeeListScreen() {
                 }
                 .decodeList<ProfileData>()
 
-            loading = false
         } catch (e: Exception) {
             message = "Gagal mengambil data: ${e.message}"
-            loading = false
         }
+
+        loading = false
     }
 
     Column {
@@ -920,9 +1360,8 @@ fun EmployeeListScreen() {
                             employee.full_name,
                             style = MaterialTheme.typography.titleMedium
                         )
-                        Text(
-                            "Kode: ${employee.employee_code ?: "-"}"
-                        )
+
+                        Text("Kode: ${employee.employee_code ?: "-"}")
                         Text("Role: ${employee.role}")
                     }
                 }
