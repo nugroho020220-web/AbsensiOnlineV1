@@ -1,4 +1,3 @@
-
 package com.absensionline.app
 
 import android.Manifest
@@ -421,11 +420,12 @@ fun OfficeLocationScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    // Koordinat pin kantor dari Google Maps
     var officeName by remember { mutableStateOf("") }
-    var officeAddress by remember { mutableStateOf("") }
-    var latitude by remember { mutableStateOf<Double?>(null) }
-    var longitude by remember { mutableStateOf<Double?>(null) }
-    var radius by remember { mutableStateOf("100") }
+    var officeAddress by remember { mutableStateOf("Dili, Timor-Leste") }
+    var latitude by remember { mutableStateOf<Double?>(-8.5758468) }
+    var longitude by remember { mutableStateOf<Double?>(125.5809111) }
+    var radius by remember { mutableStateOf("300") }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
@@ -463,7 +463,8 @@ fun OfficeLocationScreen() {
                     listener,
                     Looper.getMainLooper()
                 )
-                message = "Sedang mencari lokasi GPS. Tunggu di tempat terbuka."
+                message =
+                    "Sedang mencari lokasi GPS. Tunggu di tempat terbuka."
             }
         } catch (e: Exception) {
             message = "Gagal mengambil GPS: ${e.message}"
@@ -481,7 +482,8 @@ fun OfficeLocationScreen() {
             if (granted) {
                 getGpsLocation()
             } else {
-                message = "Izin lokasi diperlukan untuk mengambil GPS kantor."
+                message =
+                    "Izin lokasi diperlukan untuk mengambil GPS kantor."
             }
         }
 
@@ -493,6 +495,13 @@ fun OfficeLocationScreen() {
         Text(
             "Tambah Lokasi Kantor",
             style = MaterialTheme.typography.titleLarge
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            "Koordinat kantor sudah diisi dari pin Google Maps. " +
+                "Radius absensi ditetapkan 300 meter."
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -545,7 +554,7 @@ fun OfficeLocationScreen() {
         ) {
             Icon(Icons.Default.MyLocation, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("AMBIL LOKASI SAYA")
+            Text("AMBIL GPS DARI HP")
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -556,12 +565,8 @@ fun OfficeLocationScreen() {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text("Koordinat GPS kantor")
 
-                Text(
-                    "Latitude: ${latitude ?: "Belum diambil"}"
-                )
-                Text(
-                    "Longitude: ${longitude ?: "Belum diambil"}"
-                )
+                Text("Latitude: ${latitude ?: "Belum diambil"}")
+                Text("Longitude: ${longitude ?: "Belum diambil"}")
             }
         }
 
@@ -585,10 +590,14 @@ fun OfficeLocationScreen() {
 
                     try {
                         val lat = latitude
-                            ?: throw Exception("Ambil lokasi GPS terlebih dahulu.")
+                            ?: throw Exception(
+                                "Koordinat latitude belum tersedia."
+                            )
 
                         val lon = longitude
-                            ?: throw Exception("Koordinat GPS belum tersedia.")
+                            ?: throw Exception(
+                                "Koordinat longitude belum tersedia."
+                            )
 
                         val radiusValue = radius.toIntOrNull()
                             ?: throw Exception("Radius harus berupa angka.")
@@ -602,7 +611,9 @@ fun OfficeLocationScreen() {
                         }
 
                         if (radiusValue <= 0) {
-                            throw Exception("Radius harus lebih dari 0 meter.")
+                            throw Exception(
+                                "Radius harus lebih dari 0 meter."
+                            )
                         }
 
                         supabase
@@ -621,13 +632,14 @@ fun OfficeLocationScreen() {
                         message = "Lokasi kantor berhasil disimpan."
 
                         officeName = ""
-                        officeAddress = ""
-                        latitude = null
-                        longitude = null
-                        radius = "100"
+                        officeAddress = "Dili, Timor-Leste"
+                        latitude = -8.5758468
+                        longitude = 125.5809111
+                        radius = "300"
 
                     } catch (e: Exception) {
-                        message = "Gagal menyimpan lokasi kantor: ${e.message}"
+                        message =
+                            "Gagal menyimpan lokasi kantor: ${e.message}"
                     }
 
                     loading = false
@@ -776,7 +788,9 @@ fun AddEmployeeScreen() {
 
                     try {
                         if (selectedOffice == null) {
-                            throw Exception("Pilih lokasi kantor terlebih dahulu.")
+                            throw Exception(
+                                "Pilih lokasi kantor terlebih dahulu."
+                            )
                         }
 
                         val accessToken =
@@ -815,7 +829,8 @@ fun AddEmployeeScreen() {
                             password = ""
                             selectedOffice = null
                         } else {
-                            message = "Gagal menambahkan karyawan: $result"
+                            message =
+                                "Gagal menambahkan karyawan: $result"
                         }
                     } catch (e: Exception) {
                         message = "Terjadi kesalahan: ${e.message}"
