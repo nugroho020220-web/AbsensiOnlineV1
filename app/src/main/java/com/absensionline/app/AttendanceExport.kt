@@ -1,4 +1,3 @@
-
 package com.absensionline.app
 
 import android.graphics.Canvas
@@ -110,39 +109,27 @@ fun createAttendancePdf(
 
     val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 19f
-        typeface = Typeface.create(
-            Typeface.DEFAULT,
-            Typeface.BOLD
-        )
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
     val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 12f
-        typeface = Typeface.create(
-            Typeface.DEFAULT,
-            Typeface.BOLD
-        )
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
     val normalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 9f
-        typeface = Typeface.create(
-            Typeface.DEFAULT,
-            Typeface.NORMAL
-        )
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     }
 
     val smallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 8f
-        typeface = Typeface.create(
-            Typeface.DEFAULT,
-            Typeface.NORMAL
-        )
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     }
 
     var pageNumber = 0
-    var page: PdfDocument.Page
-    var canvas: Canvas
+    var page: PdfDocument.Page? = null
+    var canvas: Canvas? = null
     var y = 0f
 
     fun startPage() {
@@ -155,11 +142,13 @@ fun createAttendancePdf(
         ).create()
 
         page = document.startPage(info)
-        canvas = page.canvas
+        canvas = page!!.canvas
         y = 42f
 
+        val currentCanvas = canvas!!
+
         if (pageNumber == 1) {
-            canvas.drawText(
+            currentCanvas.drawText(
                 "LAPORAN ABSENSI ONLINE",
                 left,
                 y,
@@ -167,7 +156,7 @@ fun createAttendancePdf(
             )
             y += 27f
 
-            canvas.drawText(
+            currentCanvas.drawText(
                 "Periode: $period",
                 left,
                 y,
@@ -175,7 +164,7 @@ fun createAttendancePdf(
             )
             y += 25f
 
-            canvas.drawText(
+            currentCanvas.drawText(
                 "RINGKASAN ABSENSI",
                 left,
                 y,
@@ -194,14 +183,14 @@ fun createAttendancePdf(
             )
 
             summaryLines.forEach {
-                canvas.drawText(it, left, y, normalPaint)
+                currentCanvas.drawText(it, left, y, normalPaint)
                 y += 14f
             }
 
             y += 12f
         }
 
-        canvas.drawText(
+        currentCanvas.drawText(
             "RINCIAN ABSENSI",
             left,
             y,
@@ -209,7 +198,7 @@ fun createAttendancePdf(
         )
         y += 18f
 
-        canvas.drawLine(
+        currentCanvas.drawLine(
             left,
             y,
             right,
@@ -220,21 +209,27 @@ fun createAttendancePdf(
     }
 
     fun finishPage() {
-        canvas.drawText(
+        val currentCanvas = canvas ?: return
+        val currentPage = page ?: return
+
+        currentCanvas.drawText(
             "Halaman $pageNumber",
             right - 55f,
             820f,
             smallPaint
         )
 
-        document.finishPage(page)
+        document.finishPage(currentPage)
+
+        page = null
+        canvas = null
     }
 
     try {
         startPage()
 
         if (rows.isEmpty()) {
-            canvas.drawText(
+            canvas!!.drawText(
                 "Tidak ada data absensi pada periode ini.",
                 left,
                 y,
@@ -247,7 +242,9 @@ fun createAttendancePdf(
                     startPage()
                 }
 
-                canvas.drawText(
+                val currentCanvas = canvas!!
+
+                currentCanvas.drawText(
                     "${index + 1}. ${row.employeeName} (${row.employeeCode})",
                     left,
                     y,
@@ -265,7 +262,7 @@ fun createAttendancePdf(
                 )
 
                 lines.forEach { line ->
-                    canvas.drawText(
+                    currentCanvas.drawText(
                         line,
                         left + 8f,
                         y,
