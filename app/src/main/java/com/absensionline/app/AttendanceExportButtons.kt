@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -65,6 +66,7 @@ fun AttendanceExportButtons(
     }
 
     val zone = ZoneId.of("Asia/Dili")
+
     val formatter = DateTimeFormatter.ofPattern(
         "dd-MM-yyyy HH:mm:ss",
         Locale("id", "ID")
@@ -72,52 +74,66 @@ fun AttendanceExportButtons(
 
     fun formatTime(value: String?): String {
         if (value.isNullOrBlank()) return "Belum absen"
+
         return try {
-            Instant.parse(value).atZone(zone).format(formatter)
+            Instant.parse(value)
+                .atZone(zone)
+                .format(formatter)
         } catch (_: Exception) {
             value
         }
     }
 
-    fun lateMinutes(
+    fun calculateLate(
         date: String,
         shift: String,
         checkIn: String?
     ): Long {
         if (checkIn.isNullOrBlank()) return 0L
+
         return try {
             val start = if (shift == "shift_2") {
                 LocalTime.of(16, 0)
             } else {
                 LocalTime.of(8, 0)
             }
+
             val scheduled = LocalDate.parse(date)
-                .atTime(start).atZone(zone).toInstant()
+                .atTime(start)
+                .atZone(zone)
+                .toInstant()
+
             val seconds = Duration.between(
                 scheduled,
                 Instant.parse(checkIn)
             ).seconds
+
             if (seconds >= 60) {
                 maxOf(1L, seconds / 60)
-            } else 0L
+            } else {
+                0L
+            }
         } catch (_: Exception) {
             0L
         }
     }
 
-    fun earlyCheckout(
+    fun calculateEarlyCheckout(
         date: String,
         shift: String,
         checkOut: String?
     ): Boolean {
         if (checkOut.isNullOrBlank()) return false
+
         return try {
             val workDate = LocalDate.parse(date)
+
             val end = if (shift == "shift_2") {
                 workDate.plusDays(1).atTime(0, 0)
             } else {
                 workDate.atTime(17, 0)
             }
+
             Instant.parse(checkOut).isBefore(
                 end.atZone(zone).toInstant()
             )
@@ -126,15 +142,20 @@ fun AttendanceExportButtons(
         }
     }
 
-    fun duration(checkIn: String?, checkOut: String?): String {
+    fun calculateDuration(
+        checkIn: String?,
+        checkOut: String?
+    ): String {
         if (checkIn.isNullOrBlank() || checkOut.isNullOrBlank()) {
             return "0 jam 0 menit"
         }
+
         return try {
             val minutes = Duration.between(
                 Instant.parse(checkIn),
                 Instant.parse(checkOut)
             ).toMinutes().coerceAtLeast(0)
+
             "${minutes / 60} jam ${minutes % 60} menit"
         } catch (_: Exception) {
             "0 jam 0 menit"
@@ -146,12 +167,14 @@ fun AttendanceExportButtons(
             "${it.employee_id}_${it.work_date}"
         }
 
-        val employeeMap = employees.associateBy { it.id }
+        val employeeMap = employees.associateBy {
+            it.id
+        }
 
         return schedules
-            .filter {
+            .filter { schedule ->
                 selectedEmployeeId == "all" ||
-                    it.employee_id == selectedEmployeeId
+                    schedule.employee_id == selectedEmployeeId
             }
             .mapNotNull { schedule ->
                 val employee = employeeMap[schedule.employee_id]
@@ -161,26 +184,36 @@ fun AttendanceExportButtons(
                     "${schedule.employee_id}_${schedule.work_date}"
                 ]
 
-                val late = lateMinutes(
+                val late = calculateLate(
                     schedule.work_date,
                     schedule.shift_type,
                     attendance?.check_in
                 )
 
-                val early = earlyCheckout(
+                val early = calculateEarlyCheckout(
                     schedule.work_date,
                     schedule.shift_type,
                     attendance?.check_out
                 )
 
                 val status = when {
-                    attendance?.check_in == null -> "Belum absen"
-                    late > 0 && early -> "Terlambat dan pulang lebih awal"
-                    late > 0 -> "Terlambat $late menit"
-                    early -> "Pulang lebih awal"
+                    attendance?.check_in == null ->
+                        "Belum absen"
+
+                    late > 0 && early ->
+                        "Terlambat dan pulang lebih awal"
+
+                    late > 0 ->
+                        "Terlambat $late menit"
+
+                    early ->
+                        "Pulang lebih awal"
+
                     attendance.check_out == null ->
                         "Sudah masuk, belum pulang"
-                    else -> "Tepat waktu"
+
+                    else ->
+                        "Tepat waktu"
                 }
 
                 AttendanceExportRow(
@@ -197,7 +230,7 @@ fun AttendanceExportButtons(
                     lateMinutes = late,
                     earlyCheckout = early,
                     status = status,
-                    duration = duration(
+                    duration = calculateDuration(
                         attendance?.check_in,
                         attendance?.check_out
                     )
@@ -217,9 +250,7 @@ fun AttendanceExportButtons(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(
-            androidx.compose.ui.unit.dp(8)
-        )
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Button(
             modifier = Modifier.weight(1f),
@@ -229,6 +260,7 @@ fun AttendanceExportButtons(
                     summary,
                     buildRows()
                 )
+
                 csvLauncher.launch("Laporan_Absensi.csv")
             }
         ) {
@@ -243,6 +275,7 @@ fun AttendanceExportButtons(
                     summary,
                     buildRows()
                 )
+
                 pdfLauncher.launch("Laporan_Absensi.pdf")
             }
         ) {
