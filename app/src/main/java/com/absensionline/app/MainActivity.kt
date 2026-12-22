@@ -75,11 +75,12 @@ data class OfficeData(
     val name: String
 )
 
+// PERBAIKAN: latitude, bukan latitute
 @Serializable
 data class OfficeInsert(
     val name: String,
     val address: String,
-    val latitute: Double,
+    val latitude: Double,
     val longitude: Double,
     val radius_meters: Int,
     val is_active: Boolean = true
@@ -420,11 +421,16 @@ fun OfficeLocationScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // Koordinat pin kantor dari Google Maps
     var officeName by remember { mutableStateOf("") }
-    var officeAddress by remember { mutableStateOf("Dili, Timor-Leste") }
-    var latitude by remember { mutableStateOf<Double?>(-8.5758468) }
-    var longitude by remember { mutableStateOf<Double?>(125.5809111) }
+    var officeAddress by remember {
+        mutableStateOf("Dili, Timor-Leste")
+    }
+    var latitude by remember {
+        mutableStateOf<Double?>(-8.5758468)
+    }
+    var longitude by remember {
+        mutableStateOf<Double?>(125.5809111)
+    }
     var radius by remember { mutableStateOf("300") }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -564,7 +570,6 @@ fun OfficeLocationScreen() {
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text("Koordinat GPS kantor")
-
                 Text("Latitude: ${latitude ?: "Belum diambil"}")
                 Text("Longitude: ${longitude ?: "Belum diambil"}")
             }
@@ -616,13 +621,14 @@ fun OfficeLocationScreen() {
                             )
                         }
 
+                        // PERBAIKAN: mengirim field latitude yang benar
                         supabase
                             .from("offices")
                             .insert(
                                 OfficeInsert(
                                     name = officeName.trim(),
                                     address = officeAddress.trim(),
-                                    latitute = lat,
+                                    latitude = lat,
                                     longitude = lon,
                                     radius_meters = radiusValue,
                                     is_active = true
