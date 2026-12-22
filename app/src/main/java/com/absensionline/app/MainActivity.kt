@@ -47,6 +47,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -57,6 +60,28 @@ private const val SUPABASE_KEY =
     "sb_publishable_1wprR3MoLQdKjYm0fE4U0Q_QC8z08gZ"
 
 private val httpClient = HttpClient(Android)
+
+private val TIMOR_LESTE_ZONE = ZoneId.of("Asia/Dili")
+
+private val TIMOR_LESTE_FORMATTER =
+    DateTimeFormatter.ofPattern(
+        "dd-MM-yyyy HH:mm:ss",
+        Locale("id", "ID")
+    )
+
+private fun formatTimorLesteTime(timestamp: String?): String {
+    if (timestamp.isNullOrBlank()) {
+        return "Belum absen"
+    }
+
+    return try {
+        Instant.parse(timestamp)
+            .atZone(TIMOR_LESTE_ZONE)
+            .format(TIMOR_LESTE_FORMATTER)
+    } catch (e: Exception) {
+        timestamp
+    }
+}
 
 private val supabase = createSupabaseClient(
     supabaseUrl = SUPABASE_URL,
@@ -611,7 +636,7 @@ fun AttendanceScreen(
             val officeLng = office.longitude
                 ?: throw Exception("Longitude kantor belum diatur.")
 
-            val today = LocalDate.now().toString()
+            val today = LocalDate.now(TIMOR_LESTE_ZONE).toString()
 
             val existing = supabase
                 .from("attendance")
@@ -662,6 +687,8 @@ fun AttendanceScreen(
                 )
             }
 
+            // Timestamp disimpan dalam UTC.
+            // Tampilan aplikasi dikonversi ke waktu Timor-Leste.
             val timestamp = Instant.now().toString()
 
             if (isCheckIn) {
@@ -736,7 +763,7 @@ fun AttendanceScreen(
 
         Text("Kode karyawan: ${profile.employee_code ?: "-"}")
 
-        Text("Tanggal: ${LocalDate.now()}")
+        Text("Tanggal: ${LocalDate.now(TIMOR_LESTE_ZONE)}")
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -870,8 +897,13 @@ fun EmployeeAttendanceHistory(profile: ProfileData) {
                             style = MaterialTheme.typography.titleMedium
                         )
 
-                        Text("Masuk: ${record.check_in ?: "Belum absen"}")
-                        Text("Pulang: ${record.check_out ?: "Belum absen"}")
+                        Text(
+                            "Masuk: ${formatTimorLesteTime(record.check_in)}"
+                        )
+
+                        Text(
+                            "Pulang: ${formatTimorLesteTime(record.check_out)}"
+                        )
                     }
                 }
             }
