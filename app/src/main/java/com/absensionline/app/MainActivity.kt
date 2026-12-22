@@ -1,9 +1,18 @@
 
 package com.absensionline.app
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Bundle
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,8 +22,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.providers.builtin.Email
@@ -63,6 +74,16 @@ data class ProfileData(
 data class OfficeData(
     val id: String,
     val name: String
+)
+
+@Serializable
+data class OfficeInsert(
+    val name: String,
+    val address: String,
+    val latitute: Double,
+    val longitude: Double,
+    val radius_meters: Int,
+    val is_active: Boolean = true
 )
 
 class MainActivity : ComponentActivity() {
@@ -357,6 +378,7 @@ fun DashboardScreen(
             when (selectedMenu) {
                 "Tambah Karyawan" -> AddEmployeeScreen()
                 "Data Karyawan" -> EmployeeListScreen()
+                "Lokasi Kantor" -> OfficeLocationScreen()
                 else -> Text(
                     "Menu $selectedMenu akan dilanjutkan pada tahap berikutnya."
                 )
@@ -390,6 +412,248 @@ fun DashboardMenu(
             Text(title, style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.weight(1f))
             Icon(Icons.Default.ChevronRight, contentDescription = null)
+        }
+    }
+}
+
+@Composable
+fun OfficeLocationScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var officeName by remember { mutableStateOf("") }
+    var officeAddress by remember { mutableStateOf("") }
+    var latitude by remember { mutableStateOf<Double?>(null) }
+    var longitude by remember { mutableStateOf<Double?>(null) }
+    var radius by remember { mutableStateOf("100") }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+
+    fun getGpsLocation() {
+        try {
+            val locationManager =
+                context.getSystemService(Context.LOCATION_SERVICE)
+                    as LocationManager
+
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    latitude = location.latitude
+                    longitude = location.longitude
+                    message = "Lokasi GPS berhasil didapatkan."
+
+                    try {
+                        locationManager.removeUpdates(this)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            val lastLocation =
+                locationManager.getLastKnownLocation(
+                    LocationManager.GPS_PROVIDER
+                )
+
+            if (lastLocation != null) {
+                latitude = lastLocation.latitude
+                longitude = lastLocation.longitude
+                message = "Lokasi GPS berhasil didapatkan."
+            } else {
+                locationManager.requestSingleUpdate(
+                    LocationManager.GPS_PROVIDER,
+                    listener,
+                    Looper.getMainLooper()
+                )
+                message = "Sedang mencari lokasi GPS. Tunggu di tempat terbuka."
+            }
+        } catch (e: Exception) {
+            message = "Gagal mengambil GPS: ${e.message}"
+        }
+    }
+
+    val locationPermissionLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestMultiplePermissions()
+        ) { permissions ->
+            val granted =
+                permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+
+            if (granted) {
+                getGpsLocation()
+            } else {
+                message = "Izin lokasi diperlukan untuk mengambil GPS kantor."
+            }
+        }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 24.dp)
+    ) {
+        Text(
+            "Tambah Lokasi Kantor",
+            style = MaterialTheme.typography.titleLarge
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        OutlinedTextField(
+            value = officeName,
+            onValueChange = { officeName = it },
+            label = { Text("Nama kantor") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = officeAddress,
+            onValueChange = { officeAddress = it },
+            label = { Text("Alamat kantor") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Button(
+            onClick = {
+                val fineGranted =
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                val coarseGranted =
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                if (fineGranted || coarseGranted) {
+                    getGpsLocation()
+                } else {
+                    locationPermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.MyLocation, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("AMBIL LOKASI SAYA")
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text("Koordinat GPS kantor")
+
+                Text(
+                    "Latitude: ${latitude ?: "Belum diambil"}"
+                )
+                Text(
+                    "Longitude: ${longitude ?: "Belum diambil"}"
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = radius,
+            onValueChange = { radius = it },
+            label = { Text("Radius absensi (meter)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Button(
+            onClick = {
+                scope.launch {
+                    loading = true
+                    message = ""
+
+                    try {
+                        val lat = latitude
+                            ?: throw Exception("Ambil lokasi GPS terlebih dahulu.")
+
+                        val lon = longitude
+                            ?: throw Exception("Koordinat GPS belum tersedia.")
+
+                        val radiusValue = radius.toIntOrNull()
+                            ?: throw Exception("Radius harus berupa angka.")
+
+                        if (officeName.isBlank()) {
+                            throw Exception("Nama kantor wajib diisi.")
+                        }
+
+                        if (officeAddress.isBlank()) {
+                            throw Exception("Alamat kantor wajib diisi.")
+                        }
+
+                        if (radiusValue <= 0) {
+                            throw Exception("Radius harus lebih dari 0 meter.")
+                        }
+
+                        supabase
+                            .from("offices")
+                            .insert(
+                                OfficeInsert(
+                                    name = officeName.trim(),
+                                    address = officeAddress.trim(),
+                                    latitute = lat,
+                                    longitude = lon,
+                                    radius_meters = radiusValue,
+                                    is_active = true
+                                )
+                            )
+
+                        message = "Lokasi kantor berhasil disimpan."
+
+                        officeName = ""
+                        officeAddress = ""
+                        latitude = null
+                        longitude = null
+                        radius = "100"
+
+                    } catch (e: Exception) {
+                        message = "Gagal menyimpan lokasi kantor: ${e.message}"
+                    }
+
+                    loading = false
+                }
+            },
+            enabled = !loading,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp)
+                )
+            } else {
+                Text("SIMPAN LOKASI KANTOR")
+            }
+        }
+
+        if (message.isNotBlank()) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                message,
+                color = if (message.contains("berhasil"))
+                    MaterialTheme.colorScheme.primary
+                else
+                    MaterialTheme.colorScheme.error
+            )
         }
     }
 }
@@ -511,6 +775,10 @@ fun AddEmployeeScreen() {
                     message = ""
 
                     try {
+                        if (selectedOffice == null) {
+                            throw Exception("Pilih lokasi kantor terlebih dahulu.")
+                        }
+
                         val accessToken =
                             supabase.auth.currentSessionOrNull()?.accessToken
                                 ?: throw Exception(
@@ -522,7 +790,7 @@ fun AddEmployeeScreen() {
                             put("employee_code", employeeCode.trim())
                             put("email", email.trim())
                             put("password", password)
-                            put("office_id", selectedOffice?.id ?: "")
+                            put("office_id", selectedOffice!!.id)
                         }
 
                         val response = httpClient.post(
@@ -560,7 +828,8 @@ fun AddEmployeeScreen() {
                 fullName.isNotBlank() &&
                 employeeCode.isNotBlank() &&
                 email.isNotBlank() &&
-                password.length >= 8,
+                password.length >= 8 &&
+                selectedOffice != null,
             modifier = Modifier.fillMaxWidth()
         ) {
             if (loading) {
