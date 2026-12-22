@@ -1,4 +1,3 @@
-
 package com.absensionline.app
 
 import android.Manifest
@@ -22,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -49,6 +49,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.Instant
 import java.time.Duration
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -70,9 +71,6 @@ private val TIMOR_LESTE_FORMATTER =
         "dd-MM-yyyy HH:mm:ss",
         Locale("id", "ID")
     )
-
-private val DATE_FORMATTER =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
 private fun formatTimorLesteTime(timestamp: String?): String {
     if (timestamp.isNullOrBlank()) return "Belum absen"
@@ -112,6 +110,111 @@ private fun shiftStart(type: String): LocalTime {
     } else {
         LocalTime.of(8, 0)
     }
+}
+
+/*
+ * Menghasilkan waktu masuk sesuai tanggal dan shift.
+ * Semua perhitungan menggunakan zona waktu Asia/Dili.
+ */
+private fun scheduledStart(
+    date: String,
+    shiftType: String
+): Instant {
+    val workDate = LocalDate.parse(date)
+
+    return workDate
+        .atTime(shiftStart(shiftType))
+        .atZone(TIMOR_LESTE_ZONE)
+        .toInstant()
+}
+
+/*
+ * Shift 1 selesai pukul 17:00 pada hari yang sama.
+ * Shift 2 selesai pukul 00:00 pada hari berikutnya.
+ */
+private fun scheduledEnd(
+    date: String,
+    shiftType: String
+): Instant {
+    val workDate = LocalDate.parse(date)
+
+    val endDateTime = if (shiftType == "shift_2") {
+        workDate.plusDays(1).atTime(0, 0)
+    } else {
+        workDate.atTime(17, 0)
+    }
+
+    return endDateTime
+        .atZone(TIMOR_LESTE_ZONE)
+        .toInstant()
+}
+
+/*
+ * Terlambat dihitung mulai 60 detik setelah waktu masuk.
+ * Jika terlambat 1 menit atau lebih, hasil minimal 1 menit.
+ */
+private fun lateMinutes(
+    date: String,
+    shiftType: String,
+    checkIn: String?
+): Long {
+    if (checkIn.isNullOrBlank()) return 0L
+
+    return try {
+        val actual = Instant.parse(checkIn)
+        val scheduled = scheduledStart(date, shiftType)
+        val seconds = Duration.between(scheduled, actual).seconds
+
+        if (seconds >= 60) {
+            maxOf(1L, Duration.between(scheduled, actual).toMinutes())
+        } else {
+            0L
+        }
+    } catch (e: Exception) {
+        0L
+    }
+}
+
+private fun isEarlyCheckout(
+    date: String,
+    shiftType: String,
+    checkOut: String?
+): Boolean {
+    if (checkOut.isNullOrBlank()) return false
+
+    return try {
+        Instant.parse(checkOut).isBefore(
+            scheduledEnd(date, shiftType)
+        )
+    } catch (e: Exception) {
+        false
+    }
+}
+
+private fun workDurationMinutes(
+    checkIn: String?,
+    checkOut: String?
+): Long {
+    if (checkIn.isNullOrBlank() || checkOut.isNullOrBlank()) {
+        return 0L
+    }
+
+    return try {
+        val duration = Duration.between(
+            Instant.parse(checkIn),
+            Instant.parse(checkOut)
+        )
+
+        if (duration.isNegative) 0L else duration.toMinutes()
+    } catch (e: Exception) {
+        0L
+    }
+}
+
+private fun formatDuration(minutes: Long): String {
+    val hours = minutes / 60
+    val remainingMinutes = minutes % 60
+    return "${hours} jam ${remainingMinutes} menit"
 }
 
 private val supabase = createSupabaseClient(
@@ -527,10 +630,13 @@ fun DashboardScreen(
                 "Data Karyawan" -> EmployeeListScreen()
                 "Lokasi Kantor" -> OfficeLocationScreen()
                 "Jadwal Shift" -> ShiftScheduleScreen()
+
                 "Laporan Absensi" -> AttendanceReportScreen()
+
                 "Absensi Hari Ini" -> AttendanceReportScreen(
                     initialDate = LocalDate.now(TIMOR_LESTE_ZONE).toString()
                 )
+
                 "Riwayat Absensi" -> AttendanceReportScreen()
 
                 "Absen Masuk" -> AttendanceScreen(
@@ -982,10 +1088,19 @@ fun AttendanceScreen(
     }
 }
 
+/*
+ * RIWAYAT ABSENSI KARYAWAN
+ * Jam masuk dan jam pulang diberi warna merah jika terlambat
+ * atau pulang lebih awal.
+ */
 @Composable
 fun EmployeeAttendanceHistory(profile: ProfileData) {
     var records by remember {
         mutableStateOf<List<AttendanceData>>(emptyList())
+    }
+
+    var schedules by remember {
+        mutableStateOf<List<ShiftScheduleData>>(emptyList())
     }
 
     var loading by remember { mutableStateOf(true) }
@@ -1003,12 +1118,23 @@ fun EmployeeAttendanceHistory(profile: ProfileData) {
                 .decodeList<AttendanceData>()
                 .sortedByDescending { it.work_date }
 
+            schedules = supabase
+                .from("shift_schedules")
+                .select {
+                    filter {
+                        eq("employee_id", profile.id)
+                    }
+                }
+                .decodeList<ShiftScheduleData>()
+
         } catch (e: Exception) {
             message = "Gagal mengambil riwayat: ${e.message}"
         }
 
         loading = false
     }
+
+    val scheduleMap = schedules.associateBy { it.work_date }
 
     Column {
         Text(
@@ -1024,6 +1150,25 @@ fun EmployeeAttendanceHistory(profile: ProfileData) {
             Text("Belum ada riwayat absensi.")
         } else {
             records.forEach { record ->
+                val schedule = scheduleMap[record.work_date]
+
+                val late = if (schedule != null) {
+                    lateMinutes(
+                        record.work_date,
+                        schedule.shift_type,
+                        record.check_in
+                    )
+                } else {
+                    0L
+                }
+
+                val early = schedule != null &&
+                    isEarlyCheckout(
+                        record.work_date,
+                        schedule.shift_type,
+                        record.check_out
+                    )
+
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1035,12 +1180,39 @@ fun EmployeeAttendanceHistory(profile: ProfileData) {
                             style = MaterialTheme.typography.titleMedium
                         )
 
+                        Text("Shift: ${shiftName(schedule?.shift_type)}")
+
                         Text(
-                            "Masuk: ${formatTimorLesteTime(record.check_in)}"
+                            "Masuk: ${formatTimorLesteTime(record.check_in)}",
+                            color = if (late > 0)
+                                MaterialTheme.colorScheme.error
+                            else
+                                MaterialTheme.colorScheme.onSurface
                         )
 
                         Text(
-                            "Pulang: ${formatTimorLesteTime(record.check_out)}"
+                            "Pulang: ${formatTimorLesteTime(record.check_out)}",
+                            color = if (early)
+                                MaterialTheme.colorScheme.error
+                            else
+                                MaterialTheme.colorScheme.onSurface
+                        )
+
+                        val status = when {
+                            late > 0 && early -> "Terlambat dan pulang lebih awal"
+                            late > 0 -> "Terlambat $late menit"
+                            early -> "Pulang lebih awal"
+                            record.check_in == null -> "Belum absen masuk"
+                            record.check_out == null -> "Sudah masuk, belum pulang"
+                            else -> "Tepat waktu"
+                        }
+
+                        Text(
+                            "Status: $status",
+                            color = if (late > 0 || early)
+                                MaterialTheme.colorScheme.error
+                            else
+                                MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -1768,7 +1940,6 @@ fun ShiftScheduleScreen() {
                         }
 
                         var savedCount = 0
-
                         var date = firstDate
 
                         while (!date.isAfter(lastDate)) {
@@ -1848,11 +2019,36 @@ fun ShiftScheduleScreen() {
     }
 }
 
+/*
+ * LAPORAN ABSENSI
+ *
+ * Jika initialDate diberikan, tampilkan laporan harian.
+ * Jika tidak diberikan, tampilkan laporan bulanan.
+ *
+ * Data jadwal dan absensi diambil dari Supabase lalu difilter
+ * berdasarkan tanggal di perangkat menggunakan Asia/Dili.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AttendanceReportScreen(
-    initialDate: String = LocalDate.now(TIMOR_LESTE_ZONE).toString()
+    initialDate: String? = null
 ) {
-    var selectedDate by remember { mutableStateOf(initialDate) }
+    val scope = rememberCoroutineScope()
+
+    val isDailyReport = initialDate != null
+
+    var selectedDate by remember {
+        mutableStateOf(
+            initialDate ?: LocalDate.now(TIMOR_LESTE_ZONE).toString()
+        )
+    }
+
+    var selectedMonth by remember {
+        mutableStateOf(
+            YearMonth.now(TIMOR_LESTE_ZONE).toString()
+        )
+    }
+
     var employees by remember {
         mutableStateOf<List<ProfileData>>(emptyList())
     }
@@ -1865,6 +2061,14 @@ fun AttendanceReportScreen(
         mutableStateOf<List<ShiftScheduleData>>(emptyList())
     }
 
+    var selectedEmployeeId by remember {
+        mutableStateOf("all")
+    }
+
+    var employeeExpanded by remember {
+        mutableStateOf(false)
+    }
+
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf(false) }
@@ -1875,7 +2079,28 @@ fun AttendanceReportScreen(
         loaded = false
 
         try {
-            LocalDate.parse(selectedDate.trim())
+            val startDate: LocalDate
+            val endDate: LocalDate
+
+            if (isDailyReport) {
+                val date = try {
+                    LocalDate.parse(selectedDate.trim())
+                } catch (_: Exception) {
+                    throw Exception("Tanggal harus menggunakan format YYYY-MM-DD.")
+                }
+
+                startDate = date
+                endDate = date
+            } else {
+                val month = try {
+                    YearMonth.parse(selectedMonth.trim())
+                } catch (_: Exception) {
+                    throw Exception("Bulan harus menggunakan format YYYY-MM.")
+                }
+
+                startDate = month.atDay(1)
+                endDate = month.atEndOfMonth()
+            }
 
             employees = supabase
                 .from("profiles")
@@ -1887,25 +2112,48 @@ fun AttendanceReportScreen(
                 .decodeList<ProfileData>()
                 .sortedBy { it.full_name }
 
-            attendanceRecords = supabase
+            /*
+             * Ambil data attendance dan jadwal.
+             * Pemfilteran rentang tanggal dilakukan di aplikasi
+             * agar tidak bergantung pada operator filter tambahan.
+             */
+            val allAttendance = supabase
                 .from("attendance")
-                .select {
-                    filter {
-                        eq("work_date", selectedDate.trim())
-                    }
-                }
+                .select()
                 .decodeList<AttendanceData>()
 
-            schedules = supabase
+            val allSchedules = supabase
                 .from("shift_schedules")
-                .select {
-                    filter {
-                        eq("work_date", selectedDate.trim())
-                    }
-                }
+                .select()
                 .decodeList<ShiftScheduleData>()
 
+            attendanceRecords = allAttendance.filter { record ->
+                val date = try {
+                    LocalDate.parse(record.work_date)
+                } catch (_: Exception) {
+                    null
+                }
+
+                date != null &&
+                    !date.isBefore(startDate) &&
+                    !date.isAfter(endDate)
+            }
+
+            schedules = allSchedules.filter { schedule ->
+                val date = try {
+                    LocalDate.parse(schedule.work_date)
+                } catch (_: Exception) {
+                    null
+                }
+
+                date != null &&
+                    !date.isBefore(startDate) &&
+                    !date.isAfter(endDate)
+            }
+
+            selectedEmployeeId = "all"
             loaded = true
+
         } catch (e: Exception) {
             message = "Gagal mengambil laporan: ${e.message}"
         }
@@ -1917,45 +2165,147 @@ fun AttendanceReportScreen(
         loadReport()
     }
 
-    val attendanceMap = attendanceRecords.associateBy { it.employee_id }
-    val scheduleMap = schedules.associateBy { it.employee_id }
-
-    val presentCount = employees.count {
-        attendanceMap[it.id]?.check_in != null
+    val attendanceMap = attendanceRecords.associateBy {
+        "${it.employee_id}_${it.work_date}"
     }
 
-    val absentCount = employees.size - presentCount
+    val scheduleMap = schedules.associateBy {
+        "${it.employee_id}_${it.work_date}"
+    }
 
-    val lateCount = employees.count { employee ->
-        val schedule = scheduleMap[employee.id]
-        val attendance = attendanceMap[employee.id]
-        val checkInTime = getLocalTime(attendance?.check_in)
+    val filteredEmployees = if (selectedEmployeeId == "all") {
+        employees
+    } else {
+        employees.filter { it.id == selectedEmployeeId }
+    }
 
-        schedule != null &&
-            checkInTime != null &&
-            checkInTime.isAfter(shiftStart(schedule.shift_type))
+    val scheduledCount = schedules.count { schedule ->
+        employees.any { it.id == schedule.employee_id } &&
+            (selectedEmployeeId == "all" ||
+                schedule.employee_id == selectedEmployeeId)
+    }
+
+    val presentCount = schedules.count { schedule ->
+        val attendance = attendanceMap[
+            "${schedule.employee_id}_${schedule.work_date}"
+        ]
+
+        attendance?.check_in != null &&
+            (selectedEmployeeId == "all" ||
+                schedule.employee_id == selectedEmployeeId)
+    }
+
+    val absentCount = schedules.count { schedule ->
+        val attendance = attendanceMap[
+            "${schedule.employee_id}_${schedule.work_date}"
+        ]
+
+        attendance?.check_in == null &&
+            (selectedEmployeeId == "all" ||
+                schedule.employee_id == selectedEmployeeId)
+    }
+
+    val lateEntries = schedules.mapNotNull { schedule ->
+        if (
+            selectedEmployeeId != "all" &&
+            schedule.employee_id != selectedEmployeeId
+        ) {
+            return@mapNotNull null
+        }
+
+        val attendance = attendanceMap[
+            "${schedule.employee_id}_${schedule.work_date}"
+        ] ?: return@mapNotNull null
+
+        val minutes = lateMinutes(
+            schedule.work_date,
+            schedule.shift_type,
+            attendance.check_in
+        )
+
+        if (minutes > 0) minutes else null
+    }
+
+    val lateCount = lateEntries.size
+    val totalLateMinutes = lateEntries.sum()
+
+    val earlyCount = schedules.count { schedule ->
+        if (
+            selectedEmployeeId != "all" &&
+            schedule.employee_id != selectedEmployeeId
+        ) {
+            return@count false
+        }
+
+        val attendance = attendanceMap[
+            "${schedule.employee_id}_${schedule.work_date}"
+        ]
+
+        attendance != null &&
+            isEarlyCheckout(
+                schedule.work_date,
+                schedule.shift_type,
+                attendance.check_out
+            )
+    }
+
+    val totalWorkMinutes = schedules.sumOf { schedule ->
+        if (
+            selectedEmployeeId != "all" &&
+            schedule.employee_id != selectedEmployeeId
+        ) {
+            return@sumOf 0L
+        }
+
+        val attendance = attendanceMap[
+            "${schedule.employee_id}_${schedule.work_date}"
+        ]
+
+        workDurationMinutes(
+            attendance?.check_in,
+            attendance?.check_out
+        )
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "Laporan Absensi Karyawan",
+            if (isDailyReport)
+                "Laporan Absensi Harian"
+            else
+                "Laporan Absensi Bulanan",
             style = MaterialTheme.typography.titleLarge
         )
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        OutlinedTextField(
-            value = selectedDate,
-            onValueChange = { selectedDate = it },
-            label = { Text("Tanggal laporan (YYYY-MM-DD)") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
+        if (isDailyReport) {
+            OutlinedTextField(
+                value = selectedDate,
+                onValueChange = { selectedDate = it },
+                label = { Text("Tanggal laporan (YYYY-MM-DD)") },
+                supportingText = { Text("Contoh: 2026-12-23") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+        } else {
+            OutlinedTextField(
+                value = selectedMonth,
+                onValueChange = { selectedMonth = it },
+                label = { Text("Bulan laporan (YYYY-MM)") },
+                supportingText = { Text("Contoh: 2026-12") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
         Button(
-            onClick = { kotlinx.coroutines.MainScope().launch { loadReport() } },
+            onClick = {
+                scope.launch {
+                    loadReport()
+                }
+            },
             enabled = !loading,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -1972,14 +2322,84 @@ fun AttendanceReportScreen(
 
         if (message.isNotBlank()) {
             Spacer(modifier = Modifier.height(10.dp))
-            Text(message, color = MaterialTheme.colorScheme.error)
+            Text(
+                message,
+                color = MaterialTheme.colorScheme.error
+            )
         }
 
         if (loaded) {
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                "Tanggal: $selectedDate",
+                if (isDailyReport)
+                    "Tanggal: $selectedDate"
+                else
+                    "Bulan: $selectedMonth",
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            ExposedDropdownMenuBox(
+                expanded = employeeExpanded,
+                onExpandedChange = {
+                    employeeExpanded = !employeeExpanded
+                }
+            ) {
+                OutlinedTextField(
+                    value = if (selectedEmployeeId == "all") {
+                        "Semua karyawan"
+                    } else {
+                        employees.firstOrNull {
+                            it.id == selectedEmployeeId
+                        }?.full_name ?: "Pilih karyawan"
+                    },
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Filter karyawan") },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(
+                            employeeExpanded
+                        )
+                    },
+                    modifier = Modifier
+                        .menuAnchor()
+                        .fillMaxWidth()
+                )
+
+                ExposedDropdownMenu(
+                    expanded = employeeExpanded,
+                    onDismissRequest = {
+                        employeeExpanded = false
+                    }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Semua karyawan") },
+                        onClick = {
+                            selectedEmployeeId = "all"
+                            employeeExpanded = false
+                        }
+                    )
+
+                    employees.forEach { employee ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(employee.full_name)
+                            },
+                            onClick = {
+                                selectedEmployeeId = employee.id
+                                employeeExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                "Ringkasan",
                 style = MaterialTheme.typography.titleMedium
             )
 
@@ -1988,8 +2408,8 @@ fun AttendanceReportScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 ReportSummaryCard(
-                    title = "Karyawan",
-                    value = employees.size.toString(),
+                    title = "Jadwal",
+                    value = scheduledCount.toString(),
                     modifier = Modifier.weight(1f)
                 )
 
@@ -2006,50 +2426,61 @@ fun AttendanceReportScreen(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ReportSummaryCard(
+                    title = "Terlambat",
+                    value = lateCount.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+
+                ReportSummaryCard(
+                    title = "Pulang awal",
+                    value = earlyCount.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
             ReportSummaryCard(
-                title = "Terlambat",
-                value = lateCount.toString(),
+                title = "Total menit keterlambatan",
+                value = "$totalLateMinutes menit",
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            ReportSummaryCard(
+                title = "Total durasi kerja tercatat",
+                value = formatDuration(totalWorkMinutes),
+                modifier = Modifier.fillMaxWidth()
+            )
 
-            if (employees.isEmpty()) {
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                "Rincian Karyawan",
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            if (filteredEmployees.isEmpty()) {
                 Text("Belum ada data karyawan.")
             } else {
-                employees.forEach { employee ->
-                    val attendance = attendanceMap[employee.id]
-                    val schedule = scheduleMap[employee.id]
-                    val checkInTime = getLocalTime(attendance?.check_in)
+                filteredEmployees.forEach { employee ->
+                    val employeeSchedules = schedules
+                        .filter { it.employee_id == employee.id }
+                        .sortedBy { it.work_date }
 
-                    val status = when {
-                        schedule == null -> "Jadwal belum dibuat"
-                        attendance?.check_in == null -> "Belum absen"
-                        checkInTime != null &&
-                            checkInTime.isAfter(shiftStart(schedule.shift_type)) ->
-                            "Terlambat"
-                        else -> "Tepat waktu"
-                    }
-
-                    val lateMinutes = if (
-                        schedule != null &&
-                        checkInTime != null &&
-                        checkInTime.isAfter(shiftStart(schedule.shift_type))
-                    ) {
-                        Duration.between(
-                            shiftStart(schedule.shift_type),
-                            checkInTime
-                        ).toMinutes()
-                    } else {
-                        0L
-                    }
+                    val employeeAttendance = attendanceRecords
+                        .associateBy { "${it.employee_id}_${it.work_date}" }
 
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 5.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(
+                            modifier = Modifier.padding(14.dp)
+                        ) {
                             Text(
                                 employee.full_name,
                                 style = MaterialTheme.typography.titleMedium
@@ -2057,27 +2488,128 @@ fun AttendanceReportScreen(
 
                             Text("Kode: ${employee.employee_code ?: "-"}")
 
-                            Text("Shift: ${shiftName(schedule?.shift_type)}")
+                            if (employeeSchedules.isEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    "Belum ada jadwal shift pada periode ini.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                employeeSchedules.forEach { schedule ->
+                                    val attendance = employeeAttendance[
+                                        "${employee.id}_${schedule.work_date}"
+                                    ]
 
-                            Text("Masuk: ${formatTimorLesteTime(attendance?.check_in)}")
+                                    val late = lateMinutes(
+                                        schedule.work_date,
+                                        schedule.shift_type,
+                                        attendance?.check_in
+                                    )
 
-                            Text("Pulang: ${formatTimorLesteTime(attendance?.check_out)}")
+                                    val early = isEarlyCheckout(
+                                        schedule.work_date,
+                                        schedule.shift_type,
+                                        attendance?.check_out
+                                    )
 
-                            Text(
-                                "Status: $status",
-                                color = when (status) {
-                                    "Terlambat" -> MaterialTheme.colorScheme.error
-                                    "Tepat waktu" -> MaterialTheme.colorScheme.primary
-                                    else -> MaterialTheme.colorScheme.onSurface
+                                    val status = when {
+                                        attendance?.check_in == null ->
+                                            "Belum absen"
+
+                                        late > 0 && early ->
+                                            "Terlambat dan pulang lebih awal"
+
+                                        late > 0 ->
+                                            "Terlambat $late menit"
+
+                                        early ->
+                                            "Pulang lebih awal"
+
+                                        attendance.check_out == null ->
+                                            "Sudah masuk, belum pulang"
+
+                                        else ->
+                                            "Tepat waktu"
+                                    }
+
+                                    Divider(
+                                        modifier = Modifier.padding(
+                                            vertical = 8.dp
+                                        )
+                                    )
+
+                                    Text(
+                                        "Tanggal: ${schedule.work_date}",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+
+                                    Text(
+                                        "Shift: ${shiftName(schedule.shift_type)}"
+                                    )
+
+                                    Text(
+                                        "Masuk: ${formatTimorLesteTime(attendance?.check_in)}",
+                                        color = if (late > 0)
+                                            MaterialTheme.colorScheme.error
+                                        else
+                                            MaterialTheme.colorScheme.onSurface
+                                    )
+
+                                    if (late > 0) {
+                                        Text(
+                                            "Terlambat $late menit",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+
+                                    Text(
+                                        "Pulang: ${formatTimorLesteTime(attendance?.check_out)}",
+                                        color = if (early)
+                                            MaterialTheme.colorScheme.error
+                                        else
+                                            MaterialTheme.colorScheme.onSurface
+                                    )
+
+                                    if (early) {
+                                        Text(
+                                            "Pulang sebelum jadwal selesai",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+
+                                    Text(
+                                        "Status: $status",
+                                        color = if (late > 0 || early)
+                                            MaterialTheme.colorScheme.error
+                                        else if (attendance?.check_in != null)
+                                            MaterialTheme.colorScheme.primary
+                                        else
+                                            MaterialTheme.colorScheme.onSurface
+                                    )
+
+                                    val duration = workDurationMinutes(
+                                        attendance?.check_in,
+                                        attendance?.check_out
+                                    )
+
+                                    if (duration > 0) {
+                                        Text(
+                                            "Durasi tercatat: ${formatDuration(duration)}"
+                                        )
+                                    }
                                 }
-                            )
-
-                            if (lateMinutes > 0) {
-                                Text("Terlambat $lateMinutes menit")
                             }
                         }
                     }
                 }
+            }
+
+            if (schedules.isEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "Belum ada jadwal shift pada periode laporan ini. " +
+                        "Karyawan tanpa jadwal tidak dihitung sebagai absen."
+                )
             }
         }
     }
